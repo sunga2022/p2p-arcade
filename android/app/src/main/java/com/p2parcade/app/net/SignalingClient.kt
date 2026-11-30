@@ -47,12 +47,14 @@ object SignalingSession {
         Thread {
             try {
                 var activeHost = host
-                val sock = Socket()
+                var sock = Socket()
                 try {
                     sock.connect(InetSocketAddress(host, port), 4500)
                 } catch (e: Exception) {
+                    try { sock.close() } catch (_: Exception) {}
                     if (!fallbackHost.isNullOrBlank() && fallbackHost != host) {
                         activeHost = fallbackHost
+                        sock = Socket()
                         sock.connect(InetSocketAddress(fallbackHost, port), 4500)
                     } else {
                         throw e
