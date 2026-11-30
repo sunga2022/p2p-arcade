@@ -1,0 +1,87 @@
+name: Build P2P Arcade (Server + Android FBNeo APK + iOS)
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  server:
+    name: Go Signaling & Relay Server
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.24'
+
+      - name: Run integration tests
+        working-directory: server
+        run: go test -v ./...
+
+      - name: Build Linux & Windows server binaries
+        working-directory: server
+        run: |
+          GOOS=linux GOARCH=amd64 go build -o p2p-arcade-server-linux-amd64 .
+          GOOS=windows GOARCH=amd64 go build -o p2p-arcade-server-windows-amd64.exe .
+
+      - name: Upload server binaries
+        uses: actions/upload-artifact@v4
+        with:
+          name: p2p-arcade-server
+          path: |
+            server/p2p-arcade-server-linux-amd64
+            server/p2p-arcade-server-windows-amd64.exe
+
+  android:
+    name: Android APK (NDK + FBNeo Core)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Setup Android SDK & NDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: 'platforms;android-35 build-tools;35.0.0 ndk;26.3.11579264 cmake;3.22.1'
+
+      - name: Fetch official open-source FBNeo libretro Android cores
+        run: |
+          chmod +x scripts/fetch_fbneo_android.sh
+          ./scripts/fetch_fbneo_android.sh
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.8'
+
+      - name: Build Debug APK
+        working-directory: android
+        run: gradle assembleDebug --no-daemon
+
+      - name: Upload Android Debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: p2p-arcade-android-fbneo-apk
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+
+  ios:
+    name: iOS Build (macOS Xcode)
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build iOS project if present
+        run: |
+          if [ -d "ios/P2PArcade.xcodeproj" ]; then
+            xcodebuild -project ios/P2PArcade.xcodeproj -scheme P2PArcade -sdk iphoneos CODE_SIGNING_ALLOWED=NO build
+          else
+            echo "iOS project not added yet (Android phase first). Ready for Phase 2."
+          fi

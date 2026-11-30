@@ -1,0 +1,18 @@
+# Build artifacts
+android/.gradle/
+android/build/
+android/app/build/
+android/app/.cxx/
+android/local.properties
+*.apk
+*.aab
+*.iml
+.idea/
+.DS_Store
+
+# Downloaded prebuilt libretro cores (fetched by scripts/fetch_fbneo_android.sh & CI)
+android/app/src/main/jniLibs/
+
+# Go binaries
+server/p2p-arcade-server
+server/p2p-arcade-server.exe

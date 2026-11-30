@@ -1,0 +1,188 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="#000000">
+
+    <!-- 60fps 街机渲染画布 -->
+    <com.p2parcade.app.ui.ArcadeCanvasView
+        android:id="@+id/arcadeCanvas"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent" />
+
+    <!-- 顶部联机状态 HUD -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:background="#880F172A"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingHorizontal="14dp"
+        android:paddingVertical="6dp">
+
+        <TextView
+            android:id="@+id/tvHudRole"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="P1 房主"
+            android:textColor="@color/accent_cyan"
+            android:textSize="13sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/tvHudNet"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="14dp"
+            android:layout_weight="1"
+            android:text="P2P 探测中... | RTT: -- ms"
+            android:textColor="@color/text_primary"
+            android:textSize="13sp" />
+
+        <Button
+            android:id="@+id/btnExitGame"
+            android:layout_width="wrap_content"
+            android:layout_height="34dp"
+            android:backgroundTint="#DC2626"
+            android:minWidth="0dp"
+            android:paddingHorizontal="12dp"
+            android:text="退出"
+            android:textColor="@color/text_primary"
+            android:textSize="12sp" />
+    </LinearLayout>
+
+    <!-- 左下角方向键 -->
+    <GridLayout
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom|start"
+        android:layout_marginStart="20dp"
+        android:layout_marginBottom="18dp"
+        android:columnCount="3"
+        android:rowCount="3">
+
+        <Space android:layout_width="54dp" android:layout_height="54dp" />
+        <Button
+            android:id="@+id/btnUp"
+            android:layout_width="54dp"
+            android:layout_height="54dp"
+            android:background="@drawable/bg_arcade_btn"
+            android:text="↑"
+            android:textColor="@color/text_primary"
+            android:textSize="18sp" />
+        <Space android:layout_width="54dp" android:layout_height="54dp" />
+
+        <Button
+            android:id="@+id/btnLeft"
+            android:layout_width="54dp"
+            android:layout_height="54dp"
+            android:background="@drawable/bg_arcade_btn"
+            android:text="←"
+            android:textColor="@color/text_primary"
+            android:textSize="18sp" />
+        <Space android:layout_width="54dp" android:layout_height="54dp" />
+        <Button
+            android:id="@+id/btnRight"
+            android:layout_width="54dp"
+            android:layout_height="54dp"
+            android:background="@drawable/bg_arcade_btn"
+            android:text="→"
+            android:textColor="@color/text_primary"
+            android:textSize="18sp" />
+
+        <Space android:layout_width="54dp" android:layout_height="54dp" />
+        <Button
+            android:id="@+id/btnDown"
+            android:layout_width="54dp"
+            android:layout_height="54dp"
+            android:background="@drawable/bg_arcade_btn"
+            android:text="↓"
+            android:textColor="@color/text_primary"
+            android:textSize="18sp" />
+        <Space android:layout_width="54dp" android:layout_height="54dp" />
+    </GridLayout>
+
+    <!-- 右下角街机按键 (A/B/C/D + Coin/Start) -->
+    <LinearLayout
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom|end"
+        android:layout_marginEnd="20dp"
+        android:layout_marginBottom="18dp"
+        android:orientation="vertical">
+
+        <LinearLayout
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:gravity="end"
+            android:orientation="horizontal">
+
+            <Button
+                android:id="@+id/btnCoin"
+                android:layout_width="64dp"
+                android:layout_height="34dp"
+                android:layout_marginEnd="8dp"
+                android:backgroundTint="#475569"
+                android:text="COIN"
+                android:textColor="@color/text_primary"
+                android:textSize="10sp" />
+
+            <Button
+                android:id="@+id/btnStart"
+                android:layout_width="68dp"
+                android:layout_height="34dp"
+                android:backgroundTint="#475569"
+                android:text="START"
+                android:textColor="@color/text_primary"
+                android:textSize="10sp" />
+        </LinearLayout>
+
+        <GridLayout
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:columnCount="2"
+            android:rowCount="2">
+
+            <Button
+                android:id="@+id/btnA"
+                android:layout_width="60dp"
+                android:layout_height="60dp"
+                android:layout_margin="6dp"
+                android:background="@drawable/bg_arcade_btn"
+                android:text="A"
+                android:textColor="@color/text_primary"
+                android:textStyle="bold" />
+
+            <Button
+                android:id="@+id/btnB"
+                android:layout_width="60dp"
+                android:layout_height="60dp"
+                android:layout_margin="6dp"
+                android:background="@drawable/bg_arcade_btn"
+                android:text="B"
+                android:textColor="@color/text_primary"
+                android:textStyle="bold" />
+
+            <Button
+                android:id="@+id/btnC"
+                android:layout_width="60dp"
+                android:layout_height="60dp"
+                android:layout_margin="6dp"
+                android:background="@drawable/bg_arcade_btn"
+                android:text="C"
+                android:textColor="@color/text_primary"
+                android:textStyle="bold" />
+
+            <Button
+                android:id="@+id/btnD"
+                android:layout_width="60dp"
+                android:layout_height="60dp"
+                android:layout_margin="6dp"
+                android:background="@drawable/bg_arcade_btn"
+                android:text="D"
+                android:textColor="@color/text_primary"
+                android:textStyle="bold" />
+        </GridLayout>
+    </LinearLayout>
+</FrameLayout>

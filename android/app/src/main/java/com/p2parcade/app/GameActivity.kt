@@ -1,0 +1,211 @@
+package com.p2parcade.app
+
+import android.annotation.SuppressLint
+import android.os.Bundle
+import android.view.KeyEvent
+import android.view.MotionEvent
+import android.view.View
+import android.widget.Toast
+import androidx.appcompat.app.AppCompatActivity
+import com.p2parcade.app.databinding.ActivityGameBinding
+import com.p2parcade.app.emu.ArcadeInput
+import com.p2parcade.app.emu.EmulatorCore
+import com.p2parcade.app.emu.LibretroFBNeoCore
+import com.p2parcade.app.emu.PrototypeArenaCore
+import com.p2parcade.app.net.P2PNetplayEngine
+import com.p2parcade.app.net.RollbackManager
+import com.p2parcade.app.net.SignalingSession
+import java.io.File
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
+
+class GameActivity : AppCompatActivity() {
+
+    companion object {
+        const val EXTRA_LOCAL_ONLY = "local_only"
+        const val EXTRA_ROM_PATH = "rom_path"
+    }
+
+    private lateinit var binding: ActivityGameBinding
+    private lateinit var core: EmulatorCore
+    private var netplay: P2PNetplayEngine? = null
+    private var rollback: RollbackManager? = null
+    private var localOnly = false
+    private var localRole = 1 // 1=P1, 2=P2
+
+    private val localInputMask = AtomicInteger(0)
+    private val running = AtomicBoolean(false)
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        binding = ActivityGameBinding.inflate(layoutInflater)
+        setContentView(binding.root)
+
+        localOnly = intent.getBooleanExtra(EXTRA_LOCAL_ONLY, false)
+        val romPath = intent.getStringExtra(EXTRA_ROM_PATH)
+
+        core = createCore(romPath)
+
+        val match = SignalingSession.activeMatch
+        val udpSock = SignalingSession.udpSocket
+
+        if (!localOnly && match != null && udpSock != null) {
+            localRole = match.role
+            binding.tvHudRole.text = if (localRole == 1) "P1 房主" else "P2 客机 (${match.peerCode})"
+            val engine = P2PNetplayEngine(match, udpSock).also { it.start() }
+            netplay = engine
+            rollback = RollbackManager(core, engine, localRole)
+        } else {
+            localOnly = true
+            localRole = 1
+            val romLabel = if (!romPath.isNullOrBlank()) File(romPath).name else "内置画布"
+            binding.tvHudRole.text = "P1 单机 ($romLabel)"
+            binding.tvHudNet.text = "单机打电脑 | 60 FPS"
+        }
+
+        setupTouchControls()
+        binding.btnExitGame.setOnClickListener { finish() }
+
+        startGameLoop()
+    }
+
+    private fun createCore(romPath: String?): EmulatorCore {
+        if (!romPath.isNullOrBlank() && File(romPath).exists()) {
+            val fbneo = LibretroFBNeoCore(this, romPath)
+            if (fbneo.isReady) {
+                return fbneo
+            }
+            Toast.makeText(
+                this,
+                fbneo.loadError ?: "FBNeo 加载失败，已切换内置测试画布",
+                Toast.LENGTH_LONG
+            ).show()
+            fbneo.destroy()
+        }
+        return PrototypeArenaCore().also { it.reset() }
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
+    private fun bindTouchButton(view: View, bit: Int) {
+        view.setOnTouchListener { _, event ->
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> setInputBit(bit, true)
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP, MotionEvent.ACTION_CANCEL -> setInputBit(bit, false)
+            }
+            true
+        }
+    }
+
+    private fun setupTouchControls() {
+        bindTouchButton(binding.btnUp, ArcadeInput.UP)
+        bindTouchButton(binding.btnDown, ArcadeInput.DOWN)
+        bindTouchButton(binding.btnLeft, ArcadeInput.LEFT)
+        bindTouchButton(binding.btnRight, ArcadeInput.RIGHT)
+        bindTouchButton(binding.btnA, ArcadeInput.BTN_A)
+        bindTouchButton(binding.btnB, ArcadeInput.BTN_B)
+        bindTouchButton(binding.btnC, ArcadeInput.BTN_C)
+        bindTouchButton(binding.btnD, ArcadeInput.BTN_D)
+        bindTouchButton(binding.btnCoin, ArcadeInput.COIN)
+        bindTouchButton(binding.btnStart, ArcadeInput.START)
+    }
+
+    private fun setInputBit(bit: Int, pressed: Boolean) {
+        while (true) {
+            val cur = localInputMask.get()
+            val next = if (pressed) cur or bit else cur and bit.inv()
+            if (localInputMask.compareAndSet(cur, next)) break
+        }
+    }
+
+    override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
+        val bit = mapKeyCode(keyCode)
+        if (bit != 0) {
+            setInputBit(bit, true)
+            return true
+        }
+        return super.onKeyDown(keyCode, event)
+    }
+
+    override fun onKeyUp(keyCode: Int, event: KeyEvent?): Boolean {
+        val bit = mapKeyCode(keyCode)
+        if (bit != 0) {
+            setInputBit(bit, false)
+            return true
+        }
+        return super.onKeyUp(keyCode, event)
+    }
+
+    private fun mapKeyCode(keyCode: Int): Int = when (keyCode) {
+        KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_W -> ArcadeInput.UP
+        KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_S -> ArcadeInput.DOWN
+        KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_A -> ArcadeInput.LEFT
+        KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_D -> ArcadeInput.RIGHT
+        KeyEvent.KEYCODE_BUTTON_A, KeyEvent.KEYCODE_J -> ArcadeInput.BTN_A
+        KeyEvent.KEYCODE_BUTTON_B, KeyEvent.KEYCODE_K -> ArcadeInput.BTN_B
+        KeyEvent.KEYCODE_BUTTON_X, KeyEvent.KEYCODE_U -> ArcadeInput.BTN_C
+        KeyEvent.KEYCODE_BUTTON_Y, KeyEvent.KEYCODE_I -> ArcadeInput.BTN_D
+        KeyEvent.KEYCODE_BUTTON_SELECT -> ArcadeInput.COIN
+        KeyEvent.KEYCODE_BUTTON_START -> ArcadeInput.START
+        else -> 0
+    }
+
+    private fun startGameLoop() {
+        running.set(true)
+        Thread {
+            var lastHudUpdate = 0L
+            val frameDurationNs = 1_000_000_000L / 60L
+
+            while (running.get()) {
+                val startNs = System.nanoTime()
+                val myInput = localInputMask.get()
+
+                val rb = rollback
+                val engine = netplay
+
+                if (localOnly || rb == null || engine == null) {
+                    core.stepFrame(myInput, 0, suppressAudio = false)
+                } else {
+                    rb.tick(myInput)
+                }
+
+                binding.arcadeCanvas.drawFrame(core)
+
+                val nowMs = System.currentTimeMillis()
+                if (!localOnly && engine != null && rb != null && nowMs - lastHudUpdate > 500L) {
+                    lastHudUpdate = nowMs
+                    val modeText = when (engine.mode) {
+                        P2PNetplayEngine.TransportMode.PUNCHING -> "UDP 打洞中..."
+                        P2PNetplayEngine.TransportMode.DIRECT_P2P -> "P2P 直连"
+                        P2PNetplayEngine.TransportMode.RELAY_FALLBACK -> "中继兜底"
+                    }
+                    val rtt = engine.rttMs.get()
+                    val rttStr = if (rtt >= 0) "${rtt}ms" else "--"
+                    val rbCount = rb.rollbackCount
+                    val f = rb.currentFrame
+                    runOnUiThread {
+                        binding.tvHudNet.text = "$modeText | RTT: $rttStr | 回滚: $rbCount | F$f"
+                    }
+                }
+
+                val elapsedNs = System.nanoTime() - startNs
+                val sleepNs = frameDurationNs - elapsedNs
+                if (sleepNs > 0) {
+                    try {
+                        Thread.sleep(sleepNs / 1_000_000L, (sleepNs % 1_000_000L).toInt())
+                    } catch (_: InterruptedException) {
+                    }
+                }
+            }
+        }.start()
+    }
+
+    override fun onDestroy() {
+        running.set(false)
+        netplay?.stop()
+        if (!localOnly) {
+            SignalingSession.leaveMatch()
+        }
+        core.destroy()
+        super.onDestroy()
+    }
+}
