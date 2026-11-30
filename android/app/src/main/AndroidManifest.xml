@@ -26,5 +26,10 @@
             android:exported="false"
             android:screenOrientation="landscape"
             android:configChanges="orientation|screenSize|keyboardHidden" />
+
+        <activity
+            android:name=".KeyConfigActivity"
+            android:exported="false"
+            android:screenOrientation="portrait" />
     </application>
 </manifest>

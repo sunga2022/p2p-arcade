@@ -1,6 +1,8 @@
 package com.p2parcade.app
 
 import android.annotation.SuppressLint
+import android.content.Intent
+import android.hardware.input.InputManager
 import android.os.Bundle
 import android.view.KeyEvent
 import android.view.MotionEvent
@@ -12,6 +14,7 @@ import com.p2parcade.app.emu.ArcadeInput
 import com.p2parcade.app.emu.EmulatorCore
 import com.p2parcade.app.emu.LibretroFBNeoCore
 import com.p2parcade.app.emu.PrototypeArenaCore
+import com.p2parcade.app.input.GamepadManager
 import com.p2parcade.app.net.P2PNetplayEngine
 import com.p2parcade.app.net.RollbackManager
 import com.p2parcade.app.net.SignalingSession
@@ -19,7 +22,7 @@ import java.io.File
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 
-class GameActivity : AppCompatActivity() {
+class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
 
     companion object {
         const val EXTRA_LOCAL_ONLY = "local_only"
@@ -28,18 +31,24 @@ class GameActivity : AppCompatActivity() {
 
     private lateinit var binding: ActivityGameBinding
     private lateinit var core: EmulatorCore
+    private lateinit var gamepadManager: GamepadManager
+    private lateinit var inputManager: InputManager
+
     private var netplay: P2PNetplayEngine? = null
     private var rollback: RollbackManager? = null
     private var localOnly = false
     private var localRole = 1 // 1=P1, 2=P2
 
-    private val localInputMask = AtomicInteger(0)
+    private val touchInputMask = AtomicInteger(0)
     private val running = AtomicBoolean(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         binding = ActivityGameBinding.inflate(layoutInflater)
         setContentView(binding.root)
+
+        gamepadManager = GamepadManager(this)
+        inputManager = getSystemService(INPUT_SERVICE) as InputManager
 
         localOnly = intent.getBooleanExtra(EXTRA_LOCAL_ONLY, false)
         val romPath = intent.getStringExtra(EXTRA_ROM_PATH)
@@ -64,9 +73,32 @@ class GameActivity : AppCompatActivity() {
         }
 
         setupTouchControls()
+        binding.btnHudKeyConfig.setOnClickListener {
+            startActivity(Intent(this, KeyConfigActivity::class.java))
+        }
         binding.btnExitGame.setOnClickListener { finish() }
 
+        updateTouchVisibility()
         startGameLoop()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        gamepadManager.loadBindings()
+        gamepadManager.clearLiveState()
+        inputManager.registerInputDeviceListener(this, null)
+        updateTouchVisibility()
+    }
+
+    override fun onPause() {
+        super.onPause()
+        inputManager.unregisterInputDeviceListener(this)
+    }
+
+    private fun updateTouchVisibility() {
+        val hasPad = GamepadManager.getConnectedGamepads().isNotEmpty()
+        val hideTouch = hasPad && gamepadManager.autoHideTouchWhenGamepad
+        binding.touchControlsContainer.visibility = if (hideTouch) View.GONE else View.VISIBLE
     }
 
     private fun createCore(romPath: String?): EmulatorCore {
@@ -89,8 +121,8 @@ class GameActivity : AppCompatActivity() {
     private fun bindTouchButton(view: View, bit: Int) {
         view.setOnTouchListener { _, event ->
             when (event.actionMasked) {
-                MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> setInputBit(bit, true)
-                MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP, MotionEvent.ACTION_CANCEL -> setInputBit(bit, false)
+                MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> setTouchBit(bit, true)
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP, MotionEvent.ACTION_CANCEL -> setTouchBit(bit, false)
             }
             true
         }
@@ -105,49 +137,37 @@ class GameActivity : AppCompatActivity() {
         bindTouchButton(binding.btnB, ArcadeInput.BTN_B)
         bindTouchButton(binding.btnC, ArcadeInput.BTN_C)
         bindTouchButton(binding.btnD, ArcadeInput.BTN_D)
+        bindTouchButton(binding.btnE, ArcadeInput.BTN_E)
+        bindTouchButton(binding.btnF, ArcadeInput.BTN_F)
         bindTouchButton(binding.btnCoin, ArcadeInput.COIN)
         bindTouchButton(binding.btnStart, ArcadeInput.START)
     }
 
-    private fun setInputBit(bit: Int, pressed: Boolean) {
+    private fun setTouchBit(bit: Int, pressed: Boolean) {
         while (true) {
-            val cur = localInputMask.get()
+            val cur = touchInputMask.get()
             val next = if (pressed) cur or bit else cur and bit.inv()
-            if (localInputMask.compareAndSet(cur, next)) break
+            if (touchInputMask.compareAndSet(cur, next)) break
         }
     }
 
-    override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
-        val bit = mapKeyCode(keyCode)
-        if (bit != 0) {
-            setInputBit(bit, true)
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (gamepadManager.onKeyEvent(event)) {
             return true
         }
-        return super.onKeyDown(keyCode, event)
+        return super.dispatchKeyEvent(event)
     }
 
-    override fun onKeyUp(keyCode: Int, event: KeyEvent?): Boolean {
-        val bit = mapKeyCode(keyCode)
-        if (bit != 0) {
-            setInputBit(bit, false)
+    override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean {
+        if (gamepadManager.onGenericMotionEvent(event)) {
             return true
         }
-        return super.onKeyUp(keyCode, event)
+        return super.dispatchGenericMotionEvent(event)
     }
 
-    private fun mapKeyCode(keyCode: Int): Int = when (keyCode) {
-        KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_W -> ArcadeInput.UP
-        KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_S -> ArcadeInput.DOWN
-        KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_A -> ArcadeInput.LEFT
-        KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_D -> ArcadeInput.RIGHT
-        KeyEvent.KEYCODE_BUTTON_A, KeyEvent.KEYCODE_J -> ArcadeInput.BTN_A
-        KeyEvent.KEYCODE_BUTTON_B, KeyEvent.KEYCODE_K -> ArcadeInput.BTN_B
-        KeyEvent.KEYCODE_BUTTON_X, KeyEvent.KEYCODE_U -> ArcadeInput.BTN_C
-        KeyEvent.KEYCODE_BUTTON_Y, KeyEvent.KEYCODE_I -> ArcadeInput.BTN_D
-        KeyEvent.KEYCODE_BUTTON_SELECT -> ArcadeInput.COIN
-        KeyEvent.KEYCODE_BUTTON_START -> ArcadeInput.START
-        else -> 0
-    }
+    override fun onInputDeviceAdded(deviceId: Int) = runOnUiThread { updateTouchVisibility() }
+    override fun onInputDeviceRemoved(deviceId: Int) = runOnUiThread { updateTouchVisibility() }
+    override fun onInputDeviceChanged(deviceId: Int) = runOnUiThread { updateTouchVisibility() }
 
     private fun startGameLoop() {
         running.set(true)
@@ -157,7 +177,7 @@ class GameActivity : AppCompatActivity() {
 
             while (running.get()) {
                 val startNs = System.nanoTime()
-                val myInput = localInputMask.get()
+                val myInput = touchInputMask.get() or gamepadManager.getCombinedMask()
 
                 val rb = rollback
                 val engine = netplay

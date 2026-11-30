@@ -94,6 +94,15 @@
                 android:text="单机启动（打电脑）"
                 android:textColor="#0F172A"
                 android:textStyle="bold" />
+
+            <Button
+                android:id="@+id/btnKeyConfig"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:backgroundTint="#334155"
+                android:text="手柄与按键设置（支持 98% 蓝牙/USB 手柄）"
+                android:textColor="@color/text_primary" />
         </LinearLayout>
 
         <!-- 我的连接码卡片 -->

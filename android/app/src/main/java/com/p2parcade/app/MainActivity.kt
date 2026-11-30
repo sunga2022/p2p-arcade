@@ -92,6 +92,10 @@ class MainActivity : AppCompatActivity(), SignalingSession.Listener {
             launchGame(localOnly = true)
         }
 
+        binding.btnKeyConfig.setOnClickListener {
+            startActivity(Intent(this, KeyConfigActivity::class.java))
+        }
+
         connectToServer()
     }
 

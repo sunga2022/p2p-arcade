@@ -37,6 +37,8 @@ enum retro_pixel_format {
 #define RETRO_DEVICE_ID_JOYPAD_RIGHT  7
 #define RETRO_DEVICE_ID_JOYPAD_A      8
 #define RETRO_DEVICE_ID_JOYPAD_X      9
+#define RETRO_DEVICE_ID_JOYPAD_L     10
+#define RETRO_DEVICE_ID_JOYPAD_R     11
 
 struct retro_game_info {
     const char *path;
@@ -125,6 +127,8 @@ static constexpr int BIT_C     = 1 << 6;
 static constexpr int BIT_D     = 1 << 7;
 static constexpr int BIT_COIN  = 1 << 8;
 static constexpr int BIT_START = 1 << 9;
+static constexpr int BIT_E     = 1 << 10;
+static constexpr int BIT_F     = 1 << 11;
 
 static void retro_log_cb(int level, const char *fmt, ...) {
     va_list args;
@@ -226,6 +230,8 @@ static int16_t cb_input_state(unsigned port, unsigned device, unsigned /*index*/
         case RETRO_DEVICE_ID_JOYPAD_A:      return (mask & BIT_B)     ? 1 : 0;
         case RETRO_DEVICE_ID_JOYPAD_Y:      return (mask & BIT_C)     ? 1 : 0;
         case RETRO_DEVICE_ID_JOYPAD_X:      return (mask & BIT_D)     ? 1 : 0;
+        case RETRO_DEVICE_ID_JOYPAD_L:      return (mask & BIT_E)     ? 1 : 0;
+        case RETRO_DEVICE_ID_JOYPAD_R:      return (mask & BIT_F)     ? 1 : 0;
         case RETRO_DEVICE_ID_JOYPAD_SELECT: return (mask & BIT_COIN)  ? 1 : 0;
         case RETRO_DEVICE_ID_JOYPAD_START:  return (mask & BIT_START) ? 1 : 0;
         default: return 0;
