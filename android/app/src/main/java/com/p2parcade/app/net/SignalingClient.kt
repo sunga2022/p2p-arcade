@@ -39,15 +39,26 @@ object SignalingSession {
     private var serverHost: String = "10.0.2.2"
     private var running = false
 
-    fun connect(host: String, port: Int, clientName: String = "AndroidPlayer") {
+    fun connect(host: String, port: Int, clientName: String = "AndroidPlayer", fallbackHost: String? = null) {
         disconnect()
         serverHost = host
         running = true
 
         Thread {
             try {
+                var activeHost = host
                 val sock = Socket()
-                sock.connect(InetSocketAddress(host, port), 5000)
+                try {
+                    sock.connect(InetSocketAddress(host, port), 4500)
+                } catch (e: Exception) {
+                    if (!fallbackHost.isNullOrBlank() && fallbackHost != host) {
+                        activeHost = fallbackHost
+                        sock.connect(InetSocketAddress(fallbackHost, port), 4500)
+                    } else {
+                        throw e
+                    }
+                }
+                serverHost = activeHost
                 tcpSocket = sock
                 writer = BufferedWriter(OutputStreamWriter(sock.getOutputStream(), Charsets.UTF_8))
                 val reader = BufferedReader(InputStreamReader(sock.getInputStream(), Charsets.UTF_8))
@@ -64,7 +75,7 @@ object SignalingSession {
 
                 while (running) {
                     val line = reader.readLine() ?: break
-                    handleLine(line, host, udp)
+                    handleLine(line, activeHost, udp)
                 }
             } catch (e: Exception) {
                 if (running) {

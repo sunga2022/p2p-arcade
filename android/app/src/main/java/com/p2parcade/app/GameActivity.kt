@@ -194,9 +194,8 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
                 if (!localOnly && engine != null && rb != null && nowMs - lastHudUpdate > 500L) {
                     lastHudUpdate = nowMs
                     val modeText = when (engine.mode) {
-                        P2PNetplayEngine.TransportMode.PUNCHING -> "UDP 打洞中..."
-                        P2PNetplayEngine.TransportMode.DIRECT_P2P -> "P2P 直连"
-                        P2PNetplayEngine.TransportMode.RELAY_FALLBACK -> "中继兜底"
+                        P2PNetplayEngine.TransportMode.PUNCHING -> "纯 P2P 打洞中..."
+                        P2PNetplayEngine.TransportMode.DIRECT_P2P -> "纯 P2P 直连"
                     }
                     val rtt = engine.rttMs.get()
                     val rttStr = if (rtt >= 0) "${rtt}ms" else "--"

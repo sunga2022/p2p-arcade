@@ -50,8 +50,12 @@ type SignalingServer struct {
 }
 
 func StartSignalingServer(tcpAddr, udpAddr string) (*SignalingServer, error) {
+	return StartSignalingServerWithOptions(tcpAddr, udpAddr, true)
+}
+
+func StartSignalingServerWithOptions(tcpAddr, udpAddr string, allowRelay bool) (*SignalingServer, error) {
 	reg := NewRegistry()
-	udpSrv, err := StartUDPServer(udpAddr, reg)
+	udpSrv, err := StartUDPServer(udpAddr, reg, allowRelay)
 	if err != nil {
 		return nil, err
 	}
@@ -210,13 +214,18 @@ func (s *SignalingServer) handleConn(conn net.Conn) {
 
 func main() {
 	tcpAddr := flag.String("tcp", ":7788", "TCP signaling listen address")
-	udpAddr := flag.String("udp", ":7789", "UDP probe & relay listen address")
+	udpAddr := flag.String("udp", ":7789", "UDP NAT probe listen address")
+	allowRelay := flag.Bool("relay", false, "Allow UDP relay fallback (default false = pure P2P mode)")
 	flag.Parse()
 
-	srv, err := StartSignalingServer(*tcpAddr, *udpAddr)
+	srv, err := StartSignalingServerWithOptions(*tcpAddr, *udpAddr, *allowRelay)
 	if err != nil {
 		log.Fatalf("Failed to start server: %v", err)
 	}
-	log.Printf("P2P Arcade Signaling Server listening on TCP %s and UDP :%d", srv.TCPAddr(), srv.UDPPort())
+	mode := "Pure P2P (Signaling Only)"
+	if *allowRelay {
+		mode = "P2P + Relay Fallback"
+	}
+	log.Printf("P2P Arcade Server [%s] listening on TCP %s and UDP :%d", mode, srv.TCPAddr(), srv.UDPPort())
 	select {}
 }

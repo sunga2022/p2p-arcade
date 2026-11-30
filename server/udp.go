@@ -16,11 +16,12 @@ const (
 )
 
 type UDPServer struct {
-	conn     *net.UDPConn
-	registry *Registry
+	conn       *net.UDPConn
+	registry   *Registry
+	allowRelay bool
 }
 
-func StartUDPServer(addr string, registry *Registry) (*UDPServer, error) {
+func StartUDPServer(addr string, registry *Registry, allowRelay bool) (*UDPServer, error) {
 	udpAddr, err := net.ResolveUDPAddr("udp", addr)
 	if err != nil {
 		return nil, err
@@ -30,8 +31,9 @@ func StartUDPServer(addr string, registry *Registry) (*UDPServer, error) {
 		return nil, err
 	}
 	s := &UDPServer{
-		conn:     conn,
-		registry: registry,
+		conn:       conn,
+		registry:   registry,
+		allowRelay: allowRelay,
 	}
 	go s.serveLoop()
 	return s, nil
@@ -60,7 +62,9 @@ func (s *UDPServer) serveLoop() {
 		case PktProbe:
 			s.handleProbe(buf[3:n], remote)
 		case PktRelayWrap:
-			s.handleRelay(buf[3:n], remote)
+			if s.allowRelay {
+				s.handleRelay(buf[3:n], remote)
+			}
 		}
 	}
 }

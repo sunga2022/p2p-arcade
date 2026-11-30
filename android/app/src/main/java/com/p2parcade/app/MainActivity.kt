@@ -150,19 +150,17 @@ class MainActivity : AppCompatActivity(), SignalingSession.Listener {
         startActivity(intent)
     }
 
+    companion object {
+        private const val BUILTIN_SERVER_HOST = "www.sgyaogan.com"
+        private const val BUILTIN_FALLBACK_IP = "47.121.180.206"
+        private const val BUILTIN_SERVER_PORT = 7788
+    }
+
     private fun connectToServer() {
-        val raw = binding.etServerAddr.text.toString().trim()
-        val parts = raw.split(":")
-        val host = parts.getOrNull(0)?.trim().orEmpty()
-        val port = parts.getOrNull(1)?.toIntOrNull() ?: 7788
-        if (host.isBlank()) {
-            Toast.makeText(this, "请填写有效的服务器地址", Toast.LENGTH_SHORT).show()
-            return
-        }
-        binding.tvStatus.text = "正在连接 $host:$port ..."
+        binding.tvStatus.text = "正在自动连接匹配服务器..."
         binding.tvMyCode.text = "--- ---"
         SignalingSession.listener = this
-        SignalingSession.connect(host, port)
+        SignalingSession.connect(BUILTIN_SERVER_HOST, BUILTIN_SERVER_PORT, fallbackHost = BUILTIN_FALLBACK_IP)
     }
 
     override fun onWelcome(code: String, publicUdpHint: String) {
