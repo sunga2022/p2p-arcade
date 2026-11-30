@@ -31,7 +31,9 @@
                 <data android:scheme="file" />
                 <data android:mimeType="application/zip" />
                 <data android:mimeType="application/x-zip-compressed" />
+                <data android:mimeType="application/x-7z-compressed" />
                 <data android:mimeType="application/octet-stream" />
+                <data android:mimeType="*/*" />
             </intent-filter>
             <!-- 支持从 QQ / 微信“转发/分享到其他应用”导入 -->
             <intent-filter>

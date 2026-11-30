@@ -61,11 +61,11 @@ class MainActivity : AppCompatActivity(), SignalingSession.Listener {
         }
 
         binding.btnPickRom.setOnClickListener {
-            pickRomLauncher.launch(arrayOf("application/zip", "application/octet-stream", "*/*"))
+            pickRomLauncher.launch(arrayOf("*/*"))
         }
 
         binding.btnPickBios.setOnClickListener {
-            pickBiosLauncher.launch(arrayOf("application/zip", "application/octet-stream", "*/*"))
+            pickBiosLauncher.launch(arrayOf("*/*"))
         }
 
         binding.btnCopyCode.setOnClickListener {
@@ -140,7 +140,9 @@ class MainActivity : AppCompatActivity(), SignalingSession.Listener {
 
     private fun showImportedRomsDialog() {
         val romsDir = File(filesDir, "roms")
-        val files = romsDir.listFiles { f -> f.isFile && f.name.endsWith(".zip", ignoreCase = true) }
+        val files = romsDir.listFiles { f ->
+            f.isFile && (f.name.endsWith(".zip", ignoreCase = true) || f.name.endsWith(".7z", ignoreCase = true))
+        }
             ?.sortedBy { it.name.lowercase() }
             .orEmpty()
         if (files.isEmpty()) {
