@@ -41,6 +41,7 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
 
     private val touchInputMask = AtomicInteger(0)
     private val running = AtomicBoolean(false)
+    private var receivedHardwarePadInput = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -73,6 +74,19 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
         }
 
         setupTouchControls()
+        binding.btnToggleTouch.setOnClickListener {
+            val currentlyHidden = binding.touchControlsContainer.visibility != View.VISIBLE
+            if (currentlyHidden) {
+                // User explicitly wants to show touch controls
+                receivedHardwarePadInput = false
+                gamepadManager.forceHideTouchControls = false
+                setTouchOverlayVisible(true)
+            } else {
+                // User explicitly wants to hide touch controls
+                gamepadManager.forceHideTouchControls = true
+                setTouchOverlayVisible(false)
+            }
+        }
         binding.btnHudKeyConfig.setOnClickListener {
             startActivity(Intent(this, KeyConfigActivity::class.java))
         }
@@ -95,10 +109,18 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
         inputManager.unregisterInputDeviceListener(this)
     }
 
+    private fun setTouchOverlayVisible(visible: Boolean) {
+        binding.touchControlsContainer.visibility = if (visible) View.VISIBLE else View.GONE
+        binding.btnToggleTouch.text = if (visible) "隐藏按键" else "显示按键"
+        if (!visible) {
+            touchInputMask.set(0)
+        }
+    }
+
     private fun updateTouchVisibility() {
-        val hasPad = GamepadManager.getConnectedGamepads().isNotEmpty()
-        val hideTouch = hasPad && gamepadManager.autoHideTouchWhenGamepad
-        binding.touchControlsContainer.visibility = if (hideTouch) View.GONE else View.VISIBLE
+        val hasPad = receivedHardwarePadInput || GamepadManager.getConnectedGamepads().isNotEmpty()
+        val hideTouch = gamepadManager.forceHideTouchControls || (hasPad && gamepadManager.autoHideTouchWhenGamepad)
+        setTouchOverlayVisible(!hideTouch)
     }
 
     private fun createCore(romPath: String?): EmulatorCore {
@@ -153,6 +175,10 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         if (gamepadManager.onKeyEvent(event)) {
+            if (!receivedHardwarePadInput && gamepadManager.autoHideTouchWhenGamepad) {
+                receivedHardwarePadInput = true
+                setTouchOverlayVisible(false)
+            }
             return true
         }
         return super.dispatchKeyEvent(event)
@@ -160,6 +186,10 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
 
     override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean {
         if (gamepadManager.onGenericMotionEvent(event)) {
+            if (!receivedHardwarePadInput && gamepadManager.autoHideTouchWhenGamepad) {
+                receivedHardwarePadInput = true
+                setTouchOverlayVisible(false)
+            }
             return true
         }
         return super.dispatchGenericMotionEvent(event)

@@ -54,6 +54,11 @@ class MainActivity : AppCompatActivity(), SignalingSession.Listener {
             selectedRomPath = savedRom
         }
         updateRomLabel()
+        handleIncomingIntent(intent)
+
+        binding.tvSelectedRom.setOnClickListener {
+            showImportedRomsDialog()
+        }
 
         binding.btnPickRom.setOnClickListener {
             pickRomLauncher.launch(arrayOf("application/zip", "application/octet-stream", "*/*"))
@@ -99,6 +104,66 @@ class MainActivity : AppCompatActivity(), SignalingSession.Listener {
         connectToServer()
     }
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleIncomingIntent(intent)
+    }
+
+    private fun handleIncomingIntent(incoming: Intent?) {
+        if (incoming == null) return
+        val uri: Uri? = when (incoming.action) {
+            Intent.ACTION_VIEW -> incoming.data
+            Intent.ACTION_SEND -> {
+                @Suppress("DEPRECATION")
+                incoming.getParcelableExtra(Intent.EXTRA_STREAM)
+            }
+            else -> null
+        }
+        if (uri == null) return
+
+        val saved = copyUriToRomsDir(uri) ?: return
+        val lower = saved.name.lowercase()
+        val isBios = lower in setOf("neogeo.zip", "pgm.zip", "skns.zip", "qsound.zip", "decocass.zip", "isgsm.zip")
+        if (isBios) {
+            Toast.makeText(this, "已从外部导入 BIOS: ${saved.name}", Toast.LENGTH_LONG).show()
+        } else {
+            selectedRomPath = saved.absolutePath
+            getSharedPreferences("p2p_arcade", MODE_PRIVATE)
+                .edit()
+                .putString("last_rom_path", saved.absolutePath)
+                .apply()
+            updateRomLabel()
+            Toast.makeText(this, "已直接导入并选中 ROM: ${saved.name}", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun showImportedRomsDialog() {
+        val romsDir = File(filesDir, "roms")
+        val files = romsDir.listFiles { f -> f.isFile && f.name.endsWith(".zip", ignoreCase = true) }
+            ?.sortedBy { it.name.lowercase() }
+            .orEmpty()
+        if (files.isEmpty()) {
+            Toast.makeText(this, "还没有已导入的 ROM，可从 QQ 点“用其他应用打开”直接导入", Toast.LENGTH_LONG).show()
+            return
+        }
+        val names = files.map { it.name }.toTypedArray()
+        androidx.appcompat.app.AlertDialog.Builder(this)
+            .setTitle("切换已导入的 ROM (${files.size})")
+            .setItems(names) { _, which ->
+                val chosen = files[which]
+                selectedRomPath = chosen.absolutePath
+                getSharedPreferences("p2p_arcade", MODE_PRIVATE)
+                    .edit()
+                    .putString("last_rom_path", chosen.absolutePath)
+                    .apply()
+                updateRomLabel()
+                Toast.makeText(this, "已切换 ROM: ${chosen.name}", Toast.LENGTH_SHORT).show()
+            }
+            .setNegativeButton("取消", null)
+            .show()
+    }
+
     override fun onResume() {
         super.onResume()
         SignalingSession.listener = this
@@ -110,9 +175,9 @@ class MainActivity : AppCompatActivity(), SignalingSession.Listener {
     private fun updateRomLabel() {
         val path = selectedRomPath
         if (path != null && File(path).exists()) {
-            binding.tvSelectedRom.text = "已选: ${File(path).name}"
+            binding.tvSelectedRom.text = "已选: ${File(path).name}（点此切换已导入列表）"
         } else {
-            binding.tvSelectedRom.text = "未选择 ROM（将使用内置 60fps 测试画布）"
+            binding.tvSelectedRom.text = "未选择 ROM（可从 QQ 直接用本应用打开 .zip 导入）"
         }
     }
 

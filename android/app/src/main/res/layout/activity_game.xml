@@ -40,10 +40,22 @@
             android:textSize="13sp" />
 
         <Button
+            android:id="@+id/btnToggleTouch"
+            android:layout_width="wrap_content"
+            android:layout_height="34dp"
+            android:layout_marginEnd="6dp"
+            android:backgroundTint="#334155"
+            android:minWidth="0dp"
+            android:paddingHorizontal="10dp"
+            android:text="隐藏按键"
+            android:textColor="@color/text_primary"
+            android:textSize="12sp" />
+
+        <Button
             android:id="@+id/btnHudKeyConfig"
             android:layout_width="wrap_content"
             android:layout_height="34dp"
-            android:layout_marginEnd="8dp"
+            android:layout_marginEnd="6dp"
             android:backgroundTint="#334155"
             android:minWidth="0dp"
             android:paddingHorizontal="10dp"

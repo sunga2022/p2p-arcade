@@ -60,6 +60,7 @@ class GamepadManager(context: Context) {
         private const val PREF_NAME = "p2p_arcade_gamepad"
         private const val KEY_DEADZONE = "deadzone_pct"
         private const val KEY_AUTO_HIDE_TOUCH = "auto_hide_touch"
+        private const val KEY_FORCE_HIDE_TOUCH = "force_hide_touch"
         private const val KEY_LEFT_STICK_ENABLED = "left_stick_enabled"
 
         val TRACKED_AXES = intArrayOf(
@@ -118,6 +119,10 @@ class GamepadManager(context: Context) {
     var autoHideTouchWhenGamepad: Boolean
         get() = prefs.getBoolean(KEY_AUTO_HIDE_TOUCH, true)
         set(value) { prefs.edit().putBoolean(KEY_AUTO_HIDE_TOUCH, value).apply() }
+
+    var forceHideTouchControls: Boolean
+        get() = prefs.getBoolean(KEY_FORCE_HIDE_TOUCH, false)
+        set(value) { prefs.edit().putBoolean(KEY_FORCE_HIDE_TOUCH, value).apply() }
 
     var leftStickAsDpad: Boolean
         get() = prefs.getBoolean(KEY_LEFT_STICK_ENABLED, true)
