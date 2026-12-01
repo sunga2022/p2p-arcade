@@ -18,6 +18,7 @@ object LibretroBridge {
         }
     }
 
+    external fun nativeSetNeoGeoMode(mode: String, dipBios: String)
     external fun nativeLoadCore(corePath: String, systemDir: String, saveDir: String): Boolean
     external fun nativeLoadGame(romPath: String): Boolean
     external fun nativeRunFrame(p1Mask: Int, p2Mask: Int, suppressAudio: Boolean)

@@ -36,6 +36,78 @@ class LibretroFBNeoCore(
     var loadError: String? = null
         private set
 
+    companion object {
+        data class NeoGeoBiosMatch(
+            val mode: String,
+            val dipBios: String,
+            val summary: String,
+            val isValid: Boolean
+        )
+
+        fun detectNeoGeoBios(neogeoZip: File): NeoGeoBiosMatch {
+            if (!neogeoZip.exists()) {
+                return NeoGeoBiosMatch("MVS_EUR", "", "未找到 neogeo.zip", false)
+            }
+            return try {
+                java.util.zip.ZipFile(neogeoZip).use { zf ->
+                    val names = mutableSetOf<String>()
+                    val crcs = mutableSetOf<Long>()
+                    val entries = zf.entries()
+                    while (entries.hasMoreElements()) {
+                        val e = entries.nextElement()
+                        if (!e.isDirectory) {
+                            names.add(e.name.substringAfterLast('/').lowercase())
+                            crcs.add(e.crc and 0xFFFFFFFFL)
+                        }
+                    }
+
+                    val hasSm1 = 0x94416d67L in crcs || "sm1.sm1" in names
+                    val hasSfix = 0xc2ea0cfdL in crcs || "sfix.sfix" in names || "sfix.sfx" in names
+                    val hasLo = 0x5a86cff2L in crcs || "000-lo.lo" in names
+
+                    val (mode, dip, label) = when {
+                        0x91b64be3L in crcs || "sp-s3.sp1" in names ->
+                            Triple("MVS_EUR", "", "MVS ver.6 (sp-s3.sp1)")
+                        names.any { it.startsWith("uni-bios") } ->
+                            Triple("UNIBIOS", "", "UNIBIOS")
+                        0x9036d879L in crcs || "sp-s2.sp1" in names ->
+                            Triple("DIPSWITCH", "MVS Asia/Europe ver. 5 (1 slot)", "MVS ver.5 (sp-s2.sp1)")
+                        0xe72943deL in crcs || "sp-u2.sp1" in names ->
+                            Triple("MVS_USA", "", "MVS USA (sp-u2.sp1)")
+                        0xf0e8f27dL in crcs || "vs-bios.rom" in names ->
+                            Triple("MVS_JAP", "", "MVS JAP (vs-bios.rom)")
+                        "asia-s3.rom" in names ->
+                            Triple("AES_EUR", "", "AES EUR (asia-s3.rom)")
+                        0xd27a71f1L in crcs || "neo-epo.sp1" in names ->
+                            Triple("AES_JAP", "", "AES JAP (neo-epo.sp1)")
+                        0x2723a5b5L in crcs || "sp-e.sp1" in names ->
+                            Triple("DIPSWITCH", "MVS Asia/Europe ver. 3 (4 slot)", "MVS ver.3 (sp-e.sp1)")
+                        else -> Triple("", "", "")
+                    }
+
+                    val missing = mutableListOf<String>()
+                    if (mode.isEmpty()) missing.add("主板BIOS(sp-s2/sp-s3/unibios)")
+                    if (!hasSm1) missing.add("sm1.sm1")
+                    if (!hasSfix) missing.add("sfix.sfix/sfx")
+                    if (!hasLo) missing.add("000-lo.lo")
+
+                    if (missing.isEmpty()) {
+                        NeoGeoBiosMatch(mode, dip, "已自动匹配 $label ✓", true)
+                    } else {
+                        NeoGeoBiosMatch(
+                            if (mode.isNotEmpty()) mode else "MVS_EUR",
+                            dip,
+                            "缺少 ${missing.joinToString(", ")}（包内共 ${names.size} 个文件）",
+                            false
+                        )
+                    }
+                }
+            } catch (_: Exception) {
+                NeoGeoBiosMatch("MVS_EUR", "", "压缩包无法读取", false)
+            }
+        }
+    }
+
     init {
         initialize()
     }
@@ -74,6 +146,13 @@ class LibretroFBNeoCore(
                     }
                 }
             }
+        }
+
+        // Auto-configure FBNeo NeoGeo BIOS mode to match whatever BIOS ROMs exist in user's neogeo.zip
+        val neogeoZip = File(romDir, "neogeo.zip")
+        if (neogeoZip.exists()) {
+            val match = detectNeoGeoBios(neogeoZip)
+            LibretroBridge.nativeSetNeoGeoMode(match.mode, match.dipBios)
         }
 
         if (!LibretroBridge.nativeLoadCore(coreFile.absolutePath, romDir.absolutePath, saveDir.absolutePath)) {

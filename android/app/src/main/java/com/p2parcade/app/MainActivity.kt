@@ -168,19 +168,11 @@ class MainActivity : AppCompatActivity(), SignalingSession.Listener {
     }
 
     private fun checkNeoGeoBiosHint(neogeoZip: File): String {
-        return try {
-            java.util.zip.ZipFile(neogeoZip).use { zf ->
-                val entries = zf.entries().asSequence().map { it.name.substringAfterLast('/').lowercase() }.toSet()
-                val required = listOf("sp-s3.sp1", "sm1.sm1", "sfix.sfix", "000-lo.lo")
-                val missing = required.filter { it !in entries }
-                if (missing.isEmpty()) {
-                    "（校验通过 ✓）"
-                } else {
-                    "\n⚠ 警告：当前 neogeo.zip 版本过旧，缺少 ${missing.joinToString(", ")}，请换用 FBNeo 完整版 neogeo.zip"
-                }
-            }
-        } catch (_: Exception) {
-            "（压缩包可能损坏）"
+        val m = com.p2parcade.app.emu.LibretroFBNeoCore.detectNeoGeoBios(neogeoZip)
+        return if (m.isValid) {
+            "（${m.summary}）"
+        } else {
+            "\n⚠ ${m.summary}"
         }
     }
 

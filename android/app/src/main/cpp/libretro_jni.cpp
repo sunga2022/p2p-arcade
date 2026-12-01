@@ -120,6 +120,11 @@ struct CoreApi {
     void (*set_input_state)(retro_input_state_t) = nullptr;
 };
 
+struct retro_variable {
+    const char *key;
+    const char *value;
+};
+
 static std::mutex g_core_mutex;
 static CoreApi g_core;
 static bool g_game_loaded = false;
@@ -127,6 +132,8 @@ static enum retro_pixel_format g_pixel_format = RETRO_PIXEL_FORMAT_0RGB1555;
 static std::string g_system_dir;
 static std::string g_save_dir;
 static std::string g_last_error;
+static std::string g_neogeo_mode = "MVS_EUR";
+static std::string g_neogeo_dip_bios;
 
 static int g_input_mask[2] = {0, 0};
 static bool g_suppress_audio = false;
@@ -215,6 +222,27 @@ static bool cb_environment(unsigned cmd, void *data) {
                 }
             }
             return true;
+        case RETRO_ENVIRONMENT_GET_VARIABLE:
+            if (data) {
+                auto *var = static_cast<struct retro_variable *>(data);
+                if (var->key) {
+                    std::string k(var->key);
+                    if (k == "fbneo-neogeo-mode" && !g_neogeo_mode.empty()) {
+                        var->value = g_neogeo_mode.c_str();
+                        LOGI("Providing core option %s = %s", var->key, var->value);
+                        return true;
+                    }
+                    if (!g_neogeo_dip_bios.empty() &&
+                        k.rfind("fbneo-dipswitch-", 0) == 0 &&
+                        k.size() > 5 &&
+                        k.compare(k.size() - 5, 5, "-BIOS") == 0) {
+                        var->value = g_neogeo_dip_bios.c_str();
+                        LOGI("Providing core option %s = %s", var->key, var->value);
+                        return true;
+                    }
+                }
+            }
+            return false;
         case RETRO_ENVIRONMENT_GET_VARIABLE_UPDATE:
             if (data) *(bool *)data = false;
             return true;
@@ -327,6 +355,19 @@ static void unload_internal() {
     if (!g_core.field) { record_message("Missing symbol " name); unload_internal(); return JNI_FALSE; }
 
 extern "C" {
+
+JNIEXPORT void JNICALL
+Java_com_p2parcade_app_emu_LibretroBridge_nativeSetNeoGeoMode(
+        JNIEnv *env, jobject /*thiz*/, jstring jMode, jstring jDipBios) {
+    std::lock_guard<std::mutex> lock(g_core_mutex);
+    const char *m = jMode ? env->GetStringUTFChars(jMode, nullptr) : nullptr;
+    const char *d = jDipBios ? env->GetStringUTFChars(jDipBios, nullptr) : nullptr;
+    g_neogeo_mode = m ? m : "MVS_EUR";
+    g_neogeo_dip_bios = d ? d : "";
+    if (m) env->ReleaseStringUTFChars(jMode, m);
+    if (d) env->ReleaseStringUTFChars(jDipBios, d);
+    LOGI("Set NeoGeo mode=%s dipBios=%s", g_neogeo_mode.c_str(), g_neogeo_dip_bios.c_str());
+}
 
 JNIEXPORT jboolean JNICALL
 Java_com_p2parcade_app_emu_LibretroBridge_nativeLoadCore(
