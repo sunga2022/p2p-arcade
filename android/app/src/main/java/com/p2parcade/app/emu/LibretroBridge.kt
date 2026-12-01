@@ -23,7 +23,9 @@ object LibretroBridge {
     external fun nativeRunFrame(p1Mask: Int, p2Mask: Int, suppressAudio: Boolean)
     external fun nativeGetVideoWidth(): Int
     external fun nativeGetVideoHeight(): Int
+    external fun nativeGetVideoFrameCount(): Long
     external fun nativeGetSampleRate(): Double
+    external fun nativeGetLastError(): String
     external fun nativeCopyVideoBuffer(dstArray: IntArray): Int
     external fun nativeDrainAudio(dstArray: ShortArray): Int
     external fun nativeSaveState(): ByteArray?

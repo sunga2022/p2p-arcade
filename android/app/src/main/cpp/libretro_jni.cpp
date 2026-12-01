@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <cstddef>
 #include <cstdarg>
+#include <cstdio>
 #include <cstring>
 #include <string>
 #include <vector>
@@ -13,18 +14,24 @@
 #define LOGI(...) __android_log_print(ANDROID_LOG_INFO, LOG_TAG, __VA_ARGS__)
 #define LOGE(...) __android_log_print(ANDROID_LOG_ERROR, LOG_TAG, __VA_ARGS__)
 
-// --- Minimal standard libretro ABI definitions ---
+// --- Standard libretro ABI definitions ---
 enum retro_pixel_format {
     RETRO_PIXEL_FORMAT_0RGB1555 = 0,
     RETRO_PIXEL_FORMAT_XRGB8888 = 1,
     RETRO_PIXEL_FORMAT_RGB565   = 2
 };
 
-#define RETRO_ENVIRONMENT_GET_CAN_DUPE          3
-#define RETRO_ENVIRONMENT_GET_SYSTEM_DIRECTORY  9
-#define RETRO_ENVIRONMENT_SET_PIXEL_FORMAT     10
-#define RETRO_ENVIRONMENT_GET_LOG_INTERFACE    27
-#define RETRO_ENVIRONMENT_GET_SAVE_DIRECTORY   31
+#define RETRO_ENVIRONMENT_SET_ROTATION               1
+#define RETRO_ENVIRONMENT_GET_CAN_DUPE               3
+#define RETRO_ENVIRONMENT_SET_MESSAGE                6
+#define RETRO_ENVIRONMENT_GET_SYSTEM_DIRECTORY       9
+#define RETRO_ENVIRONMENT_SET_PIXEL_FORMAT          10
+#define RETRO_ENVIRONMENT_GET_VARIABLE              15
+#define RETRO_ENVIRONMENT_GET_VARIABLE_UPDATE       17
+#define RETRO_ENVIRONMENT_GET_LOG_INTERFACE         27
+#define RETRO_ENVIRONMENT_GET_CORE_ASSETS_DIRECTORY 30
+#define RETRO_ENVIRONMENT_GET_SAVE_DIRECTORY        31
+#define RETRO_ENVIRONMENT_SET_MESSAGE_EXT           60
 
 #define RETRO_DEVICE_JOYPAD 1
 #define RETRO_DEVICE_ID_JOYPAD_B      0
@@ -45,6 +52,21 @@ struct retro_game_info {
     const void *data;
     size_t      size;
     const char *meta;
+};
+
+struct retro_message {
+    const char *msg;
+    unsigned    frames;
+};
+
+struct retro_message_ext {
+    const char *msg;
+    unsigned    duration;
+    unsigned    priority;
+    int         level;
+    int         target;
+    int         type;
+    int8_t      progress;
 };
 
 struct retro_game_geometry {
@@ -77,7 +99,6 @@ typedef size_t (*retro_audio_sample_batch_t)(const int16_t *data, size_t frames)
 typedef void (*retro_input_poll_t)(void);
 typedef int16_t (*retro_input_state_t)(unsigned port, unsigned device, unsigned index, unsigned id);
 
-// Core function pointers
 struct CoreApi {
     void *handle = nullptr;
     void (*init)(void) = nullptr;
@@ -90,6 +111,7 @@ struct CoreApi {
     bool (*load_game)(const struct retro_game_info *game) = nullptr;
     void (*unload_game)(void) = nullptr;
     void (*get_system_av_info)(struct retro_system_av_info *info) = nullptr;
+    void (*set_controller_port_device)(unsigned port, unsigned device) = nullptr;
     void (*set_environment)(retro_environment_t) = nullptr;
     void (*set_video_refresh)(retro_video_refresh_t) = nullptr;
     void (*set_audio_sample)(retro_audio_sample_t) = nullptr;
@@ -101,9 +123,10 @@ struct CoreApi {
 static std::mutex g_core_mutex;
 static CoreApi g_core;
 static bool g_game_loaded = false;
-static enum retro_pixel_format g_pixel_format = RETRO_PIXEL_FORMAT_RGB565;
+static enum retro_pixel_format g_pixel_format = RETRO_PIXEL_FORMAT_0RGB1555;
 static std::string g_system_dir;
 static std::string g_save_dir;
+static std::string g_last_error;
 
 static int g_input_mask[2] = {0, 0};
 static bool g_suppress_audio = false;
@@ -111,6 +134,7 @@ static bool g_suppress_audio = false;
 static std::vector<uint32_t> g_video_buf;
 static unsigned g_video_w = 0;
 static unsigned g_video_h = 0;
+static uint64_t g_video_frames = 0;
 
 static std::vector<int16_t> g_audio_buf;
 static double g_sample_rate = 44100.0;
@@ -130,11 +154,25 @@ static constexpr int BIT_START = 1 << 9;
 static constexpr int BIT_E     = 1 << 10;
 static constexpr int BIT_F     = 1 << 11;
 
+static void record_message(const char *msg) {
+    if (msg && msg[0] != '\0') {
+        g_last_error = msg;
+        while (!g_last_error.empty() && (g_last_error.back() == '\n' || g_last_error.back() == '\r')) {
+            g_last_error.pop_back();
+        }
+    }
+}
+
 static void retro_log_cb(int level, const char *fmt, ...) {
+    char buf[512];
     va_list args;
     va_start(args, fmt);
-    __android_log_vprint(level >= 3 ? ANDROID_LOG_ERROR : ANDROID_LOG_INFO, "FBNeoCore", fmt, args);
+    vsnprintf(buf, sizeof(buf), fmt, args);
     va_end(args);
+    __android_log_print(level >= 3 ? ANDROID_LOG_ERROR : ANDROID_LOG_INFO, "FBNeoCore", "%s", buf);
+    if (level >= 2) {
+        record_message(buf);
+    }
 }
 
 static bool cb_environment(unsigned cmd, void *data) {
@@ -145,10 +183,12 @@ static bool cb_environment(unsigned cmd, void *data) {
         case RETRO_ENVIRONMENT_SET_PIXEL_FORMAT:
             if (data) {
                 g_pixel_format = *(enum retro_pixel_format *)data;
+                LOGI("Core requested pixel format: %d", static_cast<int>(g_pixel_format));
                 return true;
             }
             return false;
         case RETRO_ENVIRONMENT_GET_SYSTEM_DIRECTORY:
+        case RETRO_ENVIRONMENT_GET_CORE_ASSETS_DIRECTORY:
             if (data) *(const char **)data = g_system_dir.c_str();
             return true;
         case RETRO_ENVIRONMENT_GET_SAVE_DIRECTORY:
@@ -156,6 +196,29 @@ static bool cb_environment(unsigned cmd, void *data) {
             return true;
         case RETRO_ENVIRONMENT_GET_LOG_INTERFACE:
             if (data) ((struct retro_log_callback *)data)->log = retro_log_cb;
+            return true;
+        case RETRO_ENVIRONMENT_SET_MESSAGE:
+            if (data) {
+                auto *m = static_cast<const struct retro_message *>(data);
+                if (m->msg) {
+                    LOGI("Core msg: %s", m->msg);
+                    record_message(m->msg);
+                }
+            }
+            return true;
+        case RETRO_ENVIRONMENT_SET_MESSAGE_EXT:
+            if (data) {
+                auto *m = static_cast<const struct retro_message_ext *>(data);
+                if (m->msg) {
+                    LOGI("Core msg ext: %s", m->msg);
+                    record_message(m->msg);
+                }
+            }
+            return true;
+        case RETRO_ENVIRONMENT_GET_VARIABLE_UPDATE:
+            if (data) *(bool *)data = false;
+            return true;
+        case RETRO_ENVIRONMENT_SET_ROTATION:
             return true;
         default:
             return false;
@@ -167,6 +230,7 @@ static void cb_video_refresh(const void *data, unsigned width, unsigned height, 
 
     g_video_w = width;
     g_video_h = height;
+    g_video_frames++;
     g_video_buf.resize(static_cast<size_t>(width) * height);
 
     const auto *src_bytes = static_cast<const uint8_t *>(data);
@@ -250,15 +314,17 @@ static void unload_internal() {
         dlclose(g_core.handle);
     }
     g_core = CoreApi{};
+    g_pixel_format = RETRO_PIXEL_FORMAT_0RGB1555;
     g_video_buf.clear();
     g_audio_buf.clear();
     g_video_w = 0;
     g_video_h = 0;
+    g_video_frames = 0;
 }
 
 #define LOAD_SYM(field, name) \
     g_core.field = reinterpret_cast<decltype(g_core.field)>(dlsym(g_core.handle, name)); \
-    if (!g_core.field) { LOGE("Missing symbol %s", name); unload_internal(); return JNI_FALSE; }
+    if (!g_core.field) { record_message("Missing symbol " name); unload_internal(); return JNI_FALSE; }
 
 extern "C" {
 
@@ -267,6 +333,7 @@ Java_com_p2parcade_app_emu_LibretroBridge_nativeLoadCore(
         JNIEnv *env, jobject /*thiz*/, jstring jCorePath, jstring jSystemDir, jstring jSaveDir) {
     std::lock_guard<std::mutex> lock(g_core_mutex);
     unload_internal();
+    g_last_error.clear();
 
     const char *corePath = env->GetStringUTFChars(jCorePath, nullptr);
     const char *sysDir = env->GetStringUTFChars(jSystemDir, nullptr);
@@ -281,7 +348,9 @@ Java_com_p2parcade_app_emu_LibretroBridge_nativeLoadCore(
     env->ReleaseStringUTFChars(jSaveDir, savDir);
 
     if (!g_core.handle) {
-        LOGE("dlopen failed: %s", dlerror());
+        const char *err = dlerror();
+        LOGE("dlopen failed: %s", err ? err : "unknown");
+        record_message(err ? err : "dlopen failed");
         return JNI_FALSE;
     }
 
@@ -301,6 +370,8 @@ Java_com_p2parcade_app_emu_LibretroBridge_nativeLoadCore(
     LOAD_SYM(set_audio_sample_batch, "retro_set_audio_sample_batch");
     LOAD_SYM(set_input_poll, "retro_set_input_poll");
     LOAD_SYM(set_input_state, "retro_set_input_state");
+    g_core.set_controller_port_device = reinterpret_cast<decltype(g_core.set_controller_port_device)>(
+            dlsym(g_core.handle, "retro_set_controller_port_device"));
 
     g_core.set_environment(cb_environment);
     g_core.set_video_refresh(cb_video_refresh);
@@ -319,6 +390,7 @@ Java_com_p2parcade_app_emu_LibretroBridge_nativeLoadGame(
         JNIEnv *env, jobject /*thiz*/, jstring jRomPath) {
     std::lock_guard<std::mutex> lock(g_core_mutex);
     if (!g_core.handle || !g_core.load_game) return JNI_FALSE;
+    g_last_error.clear();
 
     const char *romPath = env->GetStringUTFChars(jRomPath, nullptr);
     struct retro_game_info info{};
@@ -327,11 +399,16 @@ Java_com_p2parcade_app_emu_LibretroBridge_nativeLoadGame(
     info.size = 0;
     info.meta = nullptr;
 
+    LOGI("Calling retro_load_game: %s", romPath);
     bool ok = g_core.load_game(&info);
     env->ReleaseStringUTFChars(jRomPath, romPath);
 
     if (ok) {
         g_game_loaded = true;
+        if (g_core.set_controller_port_device) {
+            g_core.set_controller_port_device(0, RETRO_DEVICE_JOYPAD);
+            g_core.set_controller_port_device(1, RETRO_DEVICE_JOYPAD);
+        }
         struct retro_system_av_info av{};
         g_core.get_system_av_info(&av);
         g_sample_rate = av.timing.sample_rate > 8000.0 ? av.timing.sample_rate : 44100.0;
@@ -339,7 +416,7 @@ Java_com_p2parcade_app_emu_LibretroBridge_nativeLoadGame(
         LOGI("Loaded ROM: %ux%u @ %.2f fps, audio %.0f Hz",
              av.geometry.base_width, av.geometry.base_height, g_fps, g_sample_rate);
     } else {
-        LOGE("retro_load_game returned false");
+        LOGE("retro_load_game returned false (last_error=%s)", g_last_error.c_str());
     }
     return ok ? JNI_TRUE : JNI_FALSE;
 }
@@ -366,9 +443,20 @@ Java_com_p2parcade_app_emu_LibretroBridge_nativeGetVideoHeight(JNIEnv *, jobject
     return static_cast<jint>(g_video_h);
 }
 
+JNIEXPORT jlong JNICALL
+Java_com_p2parcade_app_emu_LibretroBridge_nativeGetVideoFrameCount(JNIEnv *, jobject) {
+    return static_cast<jlong>(g_video_frames);
+}
+
 JNIEXPORT jdouble JNICALL
 Java_com_p2parcade_app_emu_LibretroBridge_nativeGetSampleRate(JNIEnv *, jobject) {
     return g_sample_rate;
+}
+
+JNIEXPORT jstring JNICALL
+Java_com_p2parcade_app_emu_LibretroBridge_nativeGetLastError(JNIEnv *env, jobject) {
+    std::lock_guard<std::mutex> lock(g_core_mutex);
+    return env->NewStringUTF(g_last_error.c_str());
 }
 
 JNIEXPORT jint JNICALL

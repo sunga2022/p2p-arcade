@@ -56,13 +56,19 @@ class LibretroFBNeoCore(
         val saveDir = File(context.filesDir, "saves").apply { mkdirs() }
 
         if (!LibretroBridge.nativeLoadCore(coreFile.absolutePath, romDir.absolutePath, saveDir.absolutePath)) {
-            loadError = "加载 FBNeo 核心失败"
+            val detail = LibretroBridge.nativeGetLastError()
+            loadError = "加载 FBNeo 核心失败：$detail"
             return
         }
 
         if (!LibretroBridge.nativeLoadGame(romPath)) {
+            val detail = LibretroBridge.nativeGetLastError()
             LibretroBridge.nativeUnload()
-            loadError = "无法加载 ROM（请确认是 FBNeo 兼容 ROM，NeoGeo 游戏需同时导入 neogeo.zip BIOS）"
+            loadError = buildString {
+                append("FBNeo 无法启动 ${File(romPath).name}\n")
+                if (detail.isNotBlank()) append("核心提示：$detail\n")
+                append("常见原因：\n1. NeoGeo 游戏需先导入 neogeo.zip BIOS\n2. 文件名需为标准英文简称（如 kof97.zip / sf2.zip），不能含中文或(1)\n3. 子版 ROM 需同时导入对应的主版父 ROM")
+            }
             return
         }
 
@@ -120,11 +126,24 @@ class LibretroFBNeoCore(
 
     override fun render(canvas: Canvas, width: Int, height: Int) {
         canvas.drawColor(Color.BLACK)
-        if (!isReady) return
+        if (!isReady || width <= 0 || height <= 0) return
 
         val vw = LibretroBridge.nativeGetVideoWidth()
         val vh = LibretroBridge.nativeGetVideoHeight()
-        if (vw <= 0 || vh <= 0) return
+        if (vw <= 0 || vh <= 0) {
+            val msgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.WHITE
+                textSize = 36f
+                textAlign = Paint.Align.CENTER
+            }
+            val fc = LibretroBridge.nativeGetVideoFrameCount()
+            val err = LibretroBridge.nativeGetLastError()
+            canvas.drawText("FBNeo 运行中，等待画面帧 (frames=$fc)", width / 2f, height / 2f - 20f, msgPaint)
+            if (err.isNotBlank()) {
+                canvas.drawText(err, width / 2f, height / 2f + 30f, msgPaint)
+            }
+            return
+        }
 
         val needed = vw * vh
         if (pixelBuffer.size < needed) {

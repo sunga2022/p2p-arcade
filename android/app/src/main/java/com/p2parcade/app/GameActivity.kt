@@ -129,12 +129,13 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
             if (fbneo.isReady) {
                 return fbneo
             }
-            Toast.makeText(
-                this,
-                fbneo.loadError ?: "FBNeo 加载失败，已切换内置测试画布",
-                Toast.LENGTH_LONG
-            ).show()
+            val errMsg = fbneo.loadError ?: "FBNeo 加载失败"
             fbneo.destroy()
+            androidx.appcompat.app.AlertDialog.Builder(this)
+                .setTitle("ROM 加载失败")
+                .setMessage(errMsg)
+                .setPositiveButton("知道了", null)
+                .show()
         }
         return PrototypeArenaCore().also { it.reset() }
     }
@@ -207,32 +208,38 @@ class GameActivity : AppCompatActivity(), InputManager.InputDeviceListener {
 
             while (running.get()) {
                 val startNs = System.nanoTime()
-                val myInput = touchInputMask.get() or gamepadManager.getCombinedMask()
+                try {
+                    val myInput = touchInputMask.get() or gamepadManager.getCombinedMask()
 
-                val rb = rollback
-                val engine = netplay
+                    val rb = rollback
+                    val engine = netplay
 
-                if (localOnly || rb == null || engine == null) {
-                    core.stepFrame(myInput, 0, suppressAudio = false)
-                } else {
-                    rb.tick(myInput)
-                }
-
-                binding.arcadeCanvas.drawFrame(core)
-
-                val nowMs = System.currentTimeMillis()
-                if (!localOnly && engine != null && rb != null && nowMs - lastHudUpdate > 500L) {
-                    lastHudUpdate = nowMs
-                    val modeText = when (engine.mode) {
-                        P2PNetplayEngine.TransportMode.PUNCHING -> "纯 P2P 打洞中..."
-                        P2PNetplayEngine.TransportMode.DIRECT_P2P -> "纯 P2P 直连"
+                    if (localOnly || rb == null || engine == null) {
+                        core.stepFrame(myInput, 0, suppressAudio = false)
+                    } else {
+                        rb.tick(myInput)
                     }
-                    val rtt = engine.rttMs.get()
-                    val rttStr = if (rtt >= 0) "${rtt}ms" else "--"
-                    val rbCount = rb.rollbackCount
-                    val f = rb.currentFrame
+
+                    binding.arcadeCanvas.drawFrame(core)
+
+                    val nowMs = System.currentTimeMillis()
+                    if (!localOnly && engine != null && rb != null && nowMs - lastHudUpdate > 500L) {
+                        lastHudUpdate = nowMs
+                        val modeText = when (engine.mode) {
+                            P2PNetplayEngine.TransportMode.PUNCHING -> "纯 P2P 打洞中..."
+                            P2PNetplayEngine.TransportMode.DIRECT_P2P -> "纯 P2P 直连"
+                        }
+                        val rtt = engine.rttMs.get()
+                        val rttStr = if (rtt >= 0) "${rtt}ms" else "--"
+                        val rbCount = rb.rollbackCount
+                        val f = rb.currentFrame
+                        runOnUiThread {
+                            binding.tvHudNet.text = "$modeText | RTT: $rttStr | 回滚: $rbCount | F$f"
+                        }
+                    }
+                } catch (t: Throwable) {
                     runOnUiThread {
-                        binding.tvHudNet.text = "$modeText | RTT: $rttStr | 回滚: $rbCount | F$f"
+                        binding.tvHudNet.text = "运行异常: ${t.message}"
                     }
                 }
 

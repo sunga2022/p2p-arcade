@@ -28,7 +28,7 @@
             android:textColor="@color/text_secondary"
             android:textSize="13sp" />
 
-        <!-- 游戏 ROM 选择卡片（单机打电脑 / 好友对战共用） -->
+        <!-- 我的街机游戏库卡片（单机打电脑 / 好友对战共用） -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -40,7 +40,7 @@
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="当前街机游戏 ROM（FBNeo 核心）"
+                android:text="当前街机游戏（FBNeo 核心）"
                 android:textColor="@color/text_secondary"
                 android:textSize="13sp" />
 
@@ -49,24 +49,45 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="6dp"
-                android:text="未选择 ROM（将使用内置 60fps 测试画布）"
+                android:text="未选择游戏（请先导入 .zip ROM）"
                 android:textColor="@color/accent_green"
-                android:textSize="15sp"
+                android:textSize="16sp"
                 android:textStyle="bold" />
 
-            <LinearLayout
+            <TextView
+                android:id="@+id/tvBiosStatus"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:text="BIOS：未导入（玩拳皇/合金弹头需导入 neogeo.zip）"
+                android:textColor="@color/text_secondary"
+                android:textSize="12sp" />
+
+            <!-- 选择已导入游戏列表 -->
+            <Button
+                android:id="@+id/btnSelectRomList"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="12dp"
+                android:backgroundTint="#1D4ED8"
+                android:text="选择 ROM（查看全部已导入游戏列表）"
+                android:textColor="@color/text_primary"
+                android:textStyle="bold" />
+
+            <!-- 两种导入方式（自动区分游戏 ROM 与 BIOS） -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
                 android:orientation="horizontal">
 
                 <Button
-                    android:id="@+id/btnPickRom"
+                    android:id="@+id/btnImportFile"
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
                     android:backgroundTint="#334155"
-                    android:text="选择 ROM (.zip)"
+                    android:text="手动导入文件"
                     android:textColor="@color/text_primary"
                     android:textSize="13sp" />
 
@@ -75,25 +96,15 @@
                     android:layout_height="1dp" />
 
                 <Button
-                    android:id="@+id/btnPickBios"
+                    android:id="@+id/btnScanRoms"
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
-                    android:backgroundTint="#334155"
-                    android:text="导入 BIOS (.zip)"
+                    android:backgroundTint="#0284C7"
+                    android:text="扫描 QQ / 微信"
                     android:textColor="@color/text_primary"
                     android:textSize="13sp" />
             </LinearLayout>
-
-            <Button
-                android:id="@+id/btnScanRoms"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:backgroundTint="#0284C7"
-                android:text="一键扫描 QQ / 微信 / 下载目录中的 ROM"
-                android:textColor="@color/text_primary"
-                android:textStyle="bold" />
 
             <Button
                 android:id="@+id/btnLocalTest"

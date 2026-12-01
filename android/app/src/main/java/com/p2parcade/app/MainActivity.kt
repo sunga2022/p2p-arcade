@@ -24,29 +24,25 @@ import java.io.File
 
 class MainActivity : AppCompatActivity(), SignalingSession.Listener {
 
+    companion object {
+        private const val BUILTIN_SERVER_HOST = "www.sgyaogan.com"
+        private const val BUILTIN_FALLBACK_IP = "47.121.180.206"
+        private const val BUILTIN_SERVER_PORT = 7788
+
+        private val KNOWN_BIOS_NAMES = setOf(
+            "neogeo.zip", "pgm.zip", "skns.zip", "qsound.zip",
+            "decocass.zip", "isgsm.zip", "neocdz.zip", "coleco.zip"
+        )
+    }
+
     private lateinit var binding: ActivityMainBinding
     private var selectedRomPath: String? = null
 
-    private val pickRomLauncher = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+    private val importFileLauncher = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
             val saved = copyUriToRomsDir(uri)
             if (saved != null) {
-                selectedRomPath = saved.absolutePath
-                getSharedPreferences("p2p_arcade", MODE_PRIVATE)
-                    .edit()
-                    .putString("last_rom_path", saved.absolutePath)
-                    .apply()
-                updateRomLabel()
-                Toast.makeText(this, "已导入 ROM: ${saved.name}", Toast.LENGTH_SHORT).show()
-            }
-        }
-    }
-
-    private val pickBiosLauncher = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) {
-            val saved = copyUriToRomsDir(uri)
-            if (saved != null) {
-                Toast.makeText(this, "已导入 BIOS: ${saved.name}（与 ROM 同目录）", Toast.LENGTH_LONG).show()
+                onFileImported(saved)
             }
         }
     }
@@ -70,21 +66,17 @@ class MainActivity : AppCompatActivity(), SignalingSession.Listener {
         if (!savedRom.isNullOrBlank() && File(savedRom).exists()) {
             selectedRomPath = savedRom
         }
-        updateRomLabel()
+        refreshRomLibraryUI()
         handleIncomingIntent(intent)
 
-        binding.tvSelectedRom.setOnClickListener {
-            showImportedRomsDialog()
-        }
+        // 「选择 ROM」直接弹出完整可滚动的已导入游戏列表
+        binding.btnSelectRomList.setOnClickListener { showImportedRomsDialog() }
+        binding.tvSelectedRom.setOnClickListener { showImportedRomsDialog() }
 
-        binding.btnPickRom.setOnClickListener {
-            pickRomLauncher.launch(arrayOf("*/*"))
+        // 统一「手动导入文件」与「扫描 QQ/微信」（均自动区分游戏 ROM 与 BIOS）
+        binding.btnImportFile.setOnClickListener {
+            importFileLauncher.launch(arrayOf("*/*"))
         }
-
-        binding.btnPickBios.setOnClickListener {
-            pickBiosLauncher.launch(arrayOf("*/*"))
-        }
-
         binding.btnScanRoms.setOnClickListener {
             ensureStoragePermissionAndScan()
         }
@@ -92,7 +84,7 @@ class MainActivity : AppCompatActivity(), SignalingSession.Listener {
         binding.btnCopyCode.setOnClickListener {
             val code = SignalingSession.myCode
             if (code.isBlank()) {
-                Toast.makeText(this, "尚未获取连接码，请先连接服务器", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, "尚未获取连接码，请先点重连", Toast.LENGTH_SHORT).show()
                 return@setOnClickListener
             }
             val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
@@ -131,6 +123,63 @@ class MainActivity : AppCompatActivity(), SignalingSession.Listener {
         handleIncomingIntent(intent)
     }
 
+    override fun onResume() {
+        super.onResume()
+        SignalingSession.listener = this
+        if (SignalingSession.myCode.isNotBlank()) {
+            binding.tvMyCode.text = SignalingSession.myCode
+        }
+        refreshRomLibraryUI()
+    }
+
+    private fun listImportedFiles(): Pair<List<File>, List<File>> {
+        val romsDir = File(filesDir, "roms")
+        val all = romsDir.listFiles { f ->
+            f.isFile && (f.name.endsWith(".zip", ignoreCase = true) || f.name.endsWith(".7z", ignoreCase = true))
+        }?.sortedBy { it.name.lowercase() }.orEmpty()
+
+        val bios = all.filter { it.name.lowercase() in KNOWN_BIOS_NAMES }
+        val games = all.filter { it.name.lowercase() !in KNOWN_BIOS_NAMES }
+        return Pair(games, bios)
+    }
+
+    private fun refreshRomLibraryUI() {
+        val (games, bios) = listImportedFiles()
+
+        binding.btnSelectRomList.text = "选择 ROM（已导入 ${games.size} 个游戏）"
+
+        val path = selectedRomPath
+        if (path != null && File(path).exists()) {
+            binding.tvSelectedRom.text = "当前游戏：${File(path).name}"
+        } else if (games.isNotEmpty()) {
+            selectedRomPath = games.first().absolutePath
+            binding.tvSelectedRom.text = "当前游戏：${games.first().name}"
+        } else {
+            binding.tvSelectedRom.text = "未选择游戏（点下方导入或扫描 QQ/微信）"
+        }
+
+        binding.tvBiosStatus.text = if (bios.isEmpty()) {
+            "BIOS：未导入（玩拳皇/合金弹头需导入 neogeo.zip）"
+        } else {
+            "已导入 BIOS：${bios.joinToString(", ") { it.name }}"
+        }
+    }
+
+    private fun onFileImported(saved: File) {
+        val isBios = saved.name.lowercase() in KNOWN_BIOS_NAMES
+        if (isBios) {
+            Toast.makeText(this, "已导入 BIOS：${saved.name}", Toast.LENGTH_LONG).show()
+        } else {
+            selectedRomPath = saved.absolutePath
+            getSharedPreferences("p2p_arcade", MODE_PRIVATE)
+                .edit()
+                .putString("last_rom_path", saved.absolutePath)
+                .apply()
+            Toast.makeText(this, "已导入并选中游戏：${saved.name}", Toast.LENGTH_LONG).show()
+        }
+        refreshRomLibraryUI()
+    }
+
     private fun handleIncomingIntent(incoming: Intent?) {
         if (incoming == null) return
         val uri: Uri? = when (incoming.action) {
@@ -142,46 +191,60 @@ class MainActivity : AppCompatActivity(), SignalingSession.Listener {
             else -> null
         }
         if (uri == null) return
-
         val saved = copyUriToRomsDir(uri) ?: return
-        val lower = saved.name.lowercase()
-        val isBios = lower in setOf("neogeo.zip", "pgm.zip", "skns.zip", "qsound.zip", "decocass.zip", "isgsm.zip")
-        if (isBios) {
-            Toast.makeText(this, "已从外部导入 BIOS: ${saved.name}", Toast.LENGTH_LONG).show()
-        } else {
-            selectedRomPath = saved.absolutePath
-            getSharedPreferences("p2p_arcade", MODE_PRIVATE)
-                .edit()
-                .putString("last_rom_path", saved.absolutePath)
-                .apply()
-            updateRomLabel()
-            Toast.makeText(this, "已直接导入并选中 ROM: ${saved.name}", Toast.LENGTH_LONG).show()
-        }
+        onFileImported(saved)
     }
 
+    /**
+     * Full scrollable list of ALL imported game ROMs (no count limit).
+     * Includes a button to delete a ROM if desired.
+     */
     private fun showImportedRomsDialog() {
-        val romsDir = File(filesDir, "roms")
-        val files = romsDir.listFiles { f ->
-            f.isFile && (f.name.endsWith(".zip", ignoreCase = true) || f.name.endsWith(".7z", ignoreCase = true))
-        }
-            ?.sortedBy { it.name.lowercase() }
-            .orEmpty()
-        if (files.isEmpty()) {
-            Toast.makeText(this, "还没有已导入的 ROM，可从 QQ 点“用其他应用打开”直接导入", Toast.LENGTH_LONG).show()
+        val (games, _) = listImportedFiles()
+        if (games.isEmpty()) {
+            Toast.makeText(this, "游戏库为空，请先点「扫描 QQ / 微信」或「手动导入文件」", Toast.LENGTH_LONG).show()
             return
         }
-        val names = files.map { it.name }.toTypedArray()
+
+        val currentPath = selectedRomPath
+        val items = games.map { f ->
+            val mark = if (f.absolutePath == currentPath) "✓ " else "   "
+            val sizeMb = String.format("%.1f MB", f.length() / (1024.0 * 1024.0))
+            "$mark${f.name}  ($sizeMb)"
+        }.toTypedArray()
+
         AlertDialog.Builder(this)
-            .setTitle("切换已导入的 ROM (${files.size})")
-            .setItems(names) { _, which ->
-                val chosen = files[which]
+            .setTitle("选择街机 ROM（共 ${games.size} 个，可上下滚动）")
+            .setItems(items) { _, which ->
+                val chosen = games[which]
                 selectedRomPath = chosen.absolutePath
                 getSharedPreferences("p2p_arcade", MODE_PRIVATE)
                     .edit()
                     .putString("last_rom_path", chosen.absolutePath)
                     .apply()
-                updateRomLabel()
-                Toast.makeText(this, "已切换 ROM: ${chosen.name}", Toast.LENGTH_SHORT).show()
+                refreshRomLibraryUI()
+                Toast.makeText(this, "已选中：${chosen.name}", Toast.LENGTH_SHORT).show()
+            }
+            .setNeutralButton("删除某个 ROM") { _, _ ->
+                showDeleteRomDialog(games)
+            }
+            .setNegativeButton("关闭", null)
+            .show()
+    }
+
+    private fun showDeleteRomDialog(games: List<File>) {
+        val names = games.map { it.name }.toTypedArray()
+        AlertDialog.Builder(this)
+            .setTitle("选择要删除的 ROM")
+            .setItems(names) { _, which ->
+                val target = games[which]
+                if (target.delete()) {
+                    if (selectedRomPath == target.absolutePath) {
+                        selectedRomPath = null
+                    }
+                    refreshRomLibraryUI()
+                    Toast.makeText(this, "已删除：${target.name}", Toast.LENGTH_SHORT).show()
+                }
             }
             .setNegativeButton("取消", null)
             .show()
@@ -192,7 +255,7 @@ class MainActivity : AppCompatActivity(), SignalingSession.Listener {
             if (!Environment.isExternalStorageManager()) {
                 Toast.makeText(
                     this,
-                    "请开启「所有文件访问权限」，返回后再点一次扫描即可找到 QQ/微信里的 zip",
+                    "请开启「所有文件访问权限」，返回后再点一次即可扫描 QQ/微信目录",
                     Toast.LENGTH_LONG
                 ).show()
                 try {
@@ -266,62 +329,39 @@ class MainActivity : AppCompatActivity(), SignalingSession.Listener {
         val labels = sorted.map { f ->
             val sizeMb = String.format("%.1f MB", f.length() / (1024.0 * 1024.0))
             val relParent = f.parentFile?.absolutePath?.removePrefix(ext.absolutePath).orEmpty()
-            "${f.name} ($sizeMb)\n$relParent"
+            "${f.name} ($sizeMb)  $relParent"
         }.toTypedArray()
 
         AlertDialog.Builder(this)
-            .setTitle("扫描到 ${sorted.size} 个压缩包（最新在最前）")
+            .setTitle("扫描到 ${sorted.size} 个文件（点击导入，最新在最前）")
             .setItems(labels) { _, which ->
                 importLocalFile(sorted[which])
             }
-            .setNegativeButton("取消", null)
+            .setNegativeButton("关闭", null)
             .show()
+    }
+
+    private fun sanitizeRomFileName(rawName: String): String {
+        // QQ/WeChat/Browser duplicate downloads often append " (1)" or "(1)" before .zip/.7z,
+        // which breaks FBNeo's strict short-name driver lookup (e.g. kof97(1).zip -> kof97.zip).
+        return rawName.replace(Regex("\\s*\\(\\d+\\)(?=\\.(zip|7z)$)", RegexOption.IGNORE_CASE), "")
     }
 
     private fun importLocalFile(src: File) {
         try {
             val romsDir = File(filesDir, "roms").apply { mkdirs() }
-            val dst = File(romsDir, src.name)
+            val dst = File(romsDir, sanitizeRomFileName(src.name))
             src.copyTo(dst, overwrite = true)
-
-            val lower = dst.name.lowercase()
-            val isBios = lower in setOf("neogeo.zip", "pgm.zip", "skns.zip", "qsound.zip", "decocass.zip", "isgsm.zip")
-            if (isBios) {
-                Toast.makeText(this, "已导入 BIOS: ${dst.name}", Toast.LENGTH_LONG).show()
-            } else {
-                selectedRomPath = dst.absolutePath
-                getSharedPreferences("p2p_arcade", MODE_PRIVATE)
-                    .edit()
-                    .putString("last_rom_path", dst.absolutePath)
-                    .apply()
-                updateRomLabel()
-                Toast.makeText(this, "已导入并选中 ROM: ${dst.name}", Toast.LENGTH_LONG).show()
-            }
+            onFileImported(dst)
         } catch (e: Exception) {
             Toast.makeText(this, "导入失败: ${e.message}", Toast.LENGTH_LONG).show()
         }
     }
 
-    override fun onResume() {
-        super.onResume()
-        SignalingSession.listener = this
-        if (SignalingSession.myCode.isNotBlank()) {
-            binding.tvMyCode.text = SignalingSession.myCode
-        }
-    }
-
-    private fun updateRomLabel() {
-        val path = selectedRomPath
-        if (path != null && File(path).exists()) {
-            binding.tvSelectedRom.text = "已选: ${File(path).name}（点此切换已导入列表）"
-        } else {
-            binding.tvSelectedRom.text = "未选择 ROM（可从 QQ 直接用本应用打开 .zip 导入）"
-        }
-    }
-
     private fun copyUriToRomsDir(uri: Uri): File? {
         return try {
-            val fileName = queryDisplayName(uri) ?: "arcade_rom.zip"
+            val rawName = queryDisplayName(uri) ?: "arcade_rom.zip"
+            val fileName = sanitizeRomFileName(rawName)
             val romsDir = File(filesDir, "roms").apply { mkdirs() }
             val outFile = File(romsDir, fileName)
             contentResolver.openInputStream(uri)?.use { input ->
@@ -351,12 +391,6 @@ class MainActivity : AppCompatActivity(), SignalingSession.Listener {
         intent.putExtra(GameActivity.EXTRA_LOCAL_ONLY, localOnly)
         intent.putExtra(GameActivity.EXTRA_ROM_PATH, selectedRomPath)
         startActivity(intent)
-    }
-
-    companion object {
-        private const val BUILTIN_SERVER_HOST = "www.sgyaogan.com"
-        private const val BUILTIN_FALLBACK_IP = "47.121.180.206"
-        private const val BUILTIN_SERVER_PORT = 7788
     }
 
     private fun connectToServer() {
