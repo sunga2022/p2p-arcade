@@ -1,15 +1,22 @@
 package com.p2parcade.app
 
+import android.Manifest
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
+import android.os.Environment
 import android.provider.OpenableColumns
+import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.ContextCompat
 import com.p2parcade.app.databinding.ActivityMainBinding
 import com.p2parcade.app.net.MatchInfo
 import com.p2parcade.app.net.SignalingSession
@@ -44,6 +51,16 @@ class MainActivity : AppCompatActivity(), SignalingSession.Listener {
         }
     }
 
+    private val requestReadStorageLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            scanPhoneForRoms()
+        } else {
+            Toast.makeText(this, "需要存储读取权限才能扫描 QQ/微信目录", Toast.LENGTH_LONG).show()
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         binding = ActivityMainBinding.inflate(layoutInflater)
@@ -66,6 +83,10 @@ class MainActivity : AppCompatActivity(), SignalingSession.Listener {
 
         binding.btnPickBios.setOnClickListener {
             pickBiosLauncher.launch(arrayOf("*/*"))
+        }
+
+        binding.btnScanRoms.setOnClickListener {
+            ensureStoragePermissionAndScan()
         }
 
         binding.btnCopyCode.setOnClickListener {
@@ -150,7 +171,7 @@ class MainActivity : AppCompatActivity(), SignalingSession.Listener {
             return
         }
         val names = files.map { it.name }.toTypedArray()
-        androidx.appcompat.app.AlertDialog.Builder(this)
+        AlertDialog.Builder(this)
             .setTitle("切换已导入的 ROM (${files.size})")
             .setItems(names) { _, which ->
                 val chosen = files[which]
@@ -164,6 +185,121 @@ class MainActivity : AppCompatActivity(), SignalingSession.Listener {
             }
             .setNegativeButton("取消", null)
             .show()
+    }
+
+    private fun ensureStoragePermissionAndScan() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            if (!Environment.isExternalStorageManager()) {
+                Toast.makeText(
+                    this,
+                    "请开启「所有文件访问权限」，返回后再点一次扫描即可找到 QQ/微信里的 zip",
+                    Toast.LENGTH_LONG
+                ).show()
+                try {
+                    val intent = Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION).apply {
+                        data = Uri.parse("package:$packageName")
+                    }
+                    startActivity(intent)
+                } catch (_: Exception) {
+                    startActivity(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION))
+                }
+                return
+            }
+            scanPhoneForRoms()
+        } else {
+            val granted = ContextCompat.checkSelfPermission(
+                this,
+                Manifest.permission.READ_EXTERNAL_STORAGE
+            ) == PackageManager.PERMISSION_GRANTED
+            if (granted) {
+                scanPhoneForRoms()
+            } else {
+                requestReadStorageLauncher.launch(Manifest.permission.READ_EXTERNAL_STORAGE)
+            }
+        }
+    }
+
+    private fun scanPhoneForRoms() {
+        val ext = Environment.getExternalStorageDirectory()
+        val candidateDirs = listOf(
+            File(ext, "Download/QQ"),
+            File(ext, "Download/WeiXin"),
+            File(ext, "Download"),
+            File(ext, "Tencent/QQfile_recv"),
+            File(ext, "Android/data/com.tencent.mobileqq/Tencent/QQfile_recv"),
+            File(ext, "Android/data/com.tencent.mm/MicroMsg/Download"),
+            File(ext, "Documents"),
+            File(ext, "ROMs"),
+            File(ext, "roms")
+        )
+
+        val found = LinkedHashMap<String, File>()
+        fun walk(dir: File, depth: Int) {
+            if (depth > 3 || !dir.exists() || !dir.isDirectory) return
+            val children = dir.listFiles() ?: return
+            for (f in children) {
+                if (f.isFile) {
+                    val low = f.name.lowercase()
+                    if (low.endsWith(".zip") || low.endsWith(".7z")) {
+                        found[f.absolutePath] = f
+                    }
+                } else if (f.isDirectory && !f.name.startsWith(".")) {
+                    walk(f, depth + 1)
+                }
+            }
+        }
+
+        for (d in candidateDirs) {
+            walk(d, 0)
+        }
+
+        val sorted = found.values.sortedByDescending { it.lastModified() }
+        if (sorted.isEmpty()) {
+            Toast.makeText(
+                this,
+                "未在 QQ/微信/Download 目录找到 .zip 文件，请先在 QQ 里点击该文件完成下载",
+                Toast.LENGTH_LONG
+            ).show()
+            return
+        }
+
+        val labels = sorted.map { f ->
+            val sizeMb = String.format("%.1f MB", f.length() / (1024.0 * 1024.0))
+            val relParent = f.parentFile?.absolutePath?.removePrefix(ext.absolutePath).orEmpty()
+            "${f.name} ($sizeMb)\n$relParent"
+        }.toTypedArray()
+
+        AlertDialog.Builder(this)
+            .setTitle("扫描到 ${sorted.size} 个压缩包（最新在最前）")
+            .setItems(labels) { _, which ->
+                importLocalFile(sorted[which])
+            }
+            .setNegativeButton("取消", null)
+            .show()
+    }
+
+    private fun importLocalFile(src: File) {
+        try {
+            val romsDir = File(filesDir, "roms").apply { mkdirs() }
+            val dst = File(romsDir, src.name)
+            src.copyTo(dst, overwrite = true)
+
+            val lower = dst.name.lowercase()
+            val isBios = lower in setOf("neogeo.zip", "pgm.zip", "skns.zip", "qsound.zip", "decocass.zip", "isgsm.zip")
+            if (isBios) {
+                Toast.makeText(this, "已导入 BIOS: ${dst.name}", Toast.LENGTH_LONG).show()
+            } else {
+                selectedRomPath = dst.absolutePath
+                getSharedPreferences("p2p_arcade", MODE_PRIVATE)
+                    .edit()
+                    .putString("last_rom_path", dst.absolutePath)
+                    .apply()
+                updateRomLabel()
+                Toast.makeText(this, "已导入并选中 ROM: ${dst.name}", Toast.LENGTH_LONG).show()
+            }
+        } catch (e: Exception) {
+            Toast.makeText(this, "导入失败: ${e.message}", Toast.LENGTH_LONG).show()
+        }
     }
 
     override fun onResume() {

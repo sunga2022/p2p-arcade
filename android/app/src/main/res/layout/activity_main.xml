@@ -86,6 +86,16 @@
             </LinearLayout>
 
             <Button
+                android:id="@+id/btnScanRoms"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:backgroundTint="#0284C7"
+                android:text="一键扫描 QQ / 微信 / 下载目录中的 ROM"
+                android:textColor="@color/text_primary"
+                android:textStyle="bold" />
+
+            <Button
                 android:id="@+id/btnLocalTest"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
