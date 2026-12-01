@@ -161,14 +161,40 @@ class MainActivity : AppCompatActivity(), SignalingSession.Listener {
         binding.tvBiosStatus.text = if (bios.isEmpty()) {
             "BIOS：未导入（玩拳皇/合金弹头需导入 neogeo.zip）"
         } else {
-            "已导入 BIOS：${bios.joinToString(", ") { it.name }}"
+            val neogeoFile = bios.firstOrNull { it.name.equals("neogeo.zip", ignoreCase = true) }
+            val extraHint = if (neogeoFile != null) checkNeoGeoBiosHint(neogeoFile) else ""
+            "已导入 BIOS：${bios.joinToString(", ") { it.name }}$extraHint"
+        }
+    }
+
+    private fun checkNeoGeoBiosHint(neogeoZip: File): String {
+        return try {
+            java.util.zip.ZipFile(neogeoZip).use { zf ->
+                val entries = zf.entries().asSequence().map { it.name.substringAfterLast('/').lowercase() }.toSet()
+                val required = listOf("sp-s3.sp1", "sm1.sm1", "sfix.sfix", "000-lo.lo")
+                val missing = required.filter { it !in entries }
+                if (missing.isEmpty()) {
+                    "（校验通过 ✓）"
+                } else {
+                    "\n⚠ 警告：当前 neogeo.zip 版本过旧，缺少 ${missing.joinToString(", ")}，请换用 FBNeo 完整版 neogeo.zip"
+                }
+            }
+        } catch (_: Exception) {
+            "（压缩包可能损坏）"
         }
     }
 
     private fun onFileImported(saved: File) {
         val isBios = saved.name.lowercase() in KNOWN_BIOS_NAMES
         if (isBios) {
-            Toast.makeText(this, "已导入 BIOS：${saved.name}", Toast.LENGTH_LONG).show()
+            // Also place a copy under roms/fbneo/ so FBNeo finds it regardless of search order
+            try {
+                val fbneoDir = File(saved.parentFile, "fbneo").apply { mkdirs() }
+                saved.copyTo(File(fbneoDir, saved.name.lowercase()), overwrite = true)
+            } catch (_: Exception) {
+            }
+            val hint = if (saved.name.equals("neogeo.zip", ignoreCase = true)) checkNeoGeoBiosHint(saved) else ""
+            Toast.makeText(this, "已导入 BIOS：${saved.name}$hint", Toast.LENGTH_LONG).show()
         } else {
             selectedRomPath = saved.absolutePath
             getSharedPreferences("p2p_arcade", MODE_PRIVATE)
@@ -342,9 +368,11 @@ class MainActivity : AppCompatActivity(), SignalingSession.Listener {
     }
 
     private fun sanitizeRomFileName(rawName: String): String {
-        // QQ/WeChat/Browser duplicate downloads often append " (1)" or "(1)" before .zip/.7z,
-        // which breaks FBNeo's strict short-name driver lookup (e.g. kof97(1).zip -> kof97.zip).
-        return rawName.replace(Regex("\\s*\\(\\d+\\)(?=\\.(zip|7z)$)", RegexOption.IGNORE_CASE), "")
+        // 1) Strip QQ/WeChat/Browser duplicate suffixes like " (1)" before .zip/.7z
+        // 2) Force lowercase because Android/Linux is case-sensitive and FBNeo expects lowercase (e.g. neogeo.zip, kof97.zip)
+        return rawName
+            .replace(Regex("\\s*\\(\\d+\\)(?=\\.(zip|7z)$)", RegexOption.IGNORE_CASE), "")
+            .lowercase()
     }
 
     private fun importLocalFile(src: File) {

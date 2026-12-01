@@ -54,6 +54,27 @@ class LibretroFBNeoCore(
 
         val romDir = File(context.filesDir, "roms").apply { mkdirs() }
         val saveDir = File(context.filesDir, "saves").apply { mkdirs() }
+        val fbneoDir = File(romDir, "fbneo").apply { mkdirs() }
+
+        // Ensure any previously imported uppercase BIOS files (e.g. NEOGEO.ZIP) are lowercase
+        // and present in both roms/ and roms/fbneo/ for Linux case-sensitive lookup.
+        romDir.listFiles()?.forEach { f ->
+            if (f.isFile && (f.name.endsWith(".zip", ignoreCase = true) || f.name.endsWith(".7z", ignoreCase = true))) {
+                val lowerName = f.name.lowercase()
+                val target = if (f.name != lowerName) {
+                    val renamed = File(romDir, lowerName)
+                    if (f.renameTo(renamed)) renamed else f
+                } else {
+                    f
+                }
+                if (lowerName in setOf("neogeo.zip", "pgm.zip", "skns.zip", "qsound.zip", "decocass.zip", "isgsm.zip")) {
+                    val mirror = File(fbneoDir, lowerName)
+                    if (!mirror.exists() || mirror.length() != target.length()) {
+                        try { target.copyTo(mirror, overwrite = true) } catch (_: Exception) {}
+                    }
+                }
+            }
+        }
 
         if (!LibretroBridge.nativeLoadCore(coreFile.absolutePath, romDir.absolutePath, saveDir.absolutePath)) {
             val detail = LibretroBridge.nativeGetLastError()
